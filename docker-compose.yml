@@ -1,0 +1,16 @@
+services:
+  njfu-mcp:
+    build: .
+    image: njfu-mcp:latest
+    container_name: njfu-mcp
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${NJFU_MCP_PORT:-8765}:8765"
+    environment:
+      NJFU_MCP_TOKEN: "${NJFU_MCP_TOKEN:?请先设置强随机 NJFU_MCP_TOKEN}"
+      TZ: "CST-8"
+    volumes:
+      - njfu_data:/data/njfu
+
+volumes:
+  njfu_data:
