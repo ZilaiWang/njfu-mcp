@@ -798,7 +798,7 @@ class LibraryAdapter(CampusAdapter):
                         dryRun=True,
                         executed=False,
                         preview=preview,
-                        hint="续借预演校验通过（未提交）。确认后传 dryRun=false 执行在线续借。",
+                        hint="已整理好待续借图书（尚未提交）。待用户确认后传 dryRun=false 执行续借。",
                     )
 
                 res = self._lib_api(jar, "/find/lendbook/reNew", method="POST", payload={"loanIds": target_ids}, allow_fail=True)
@@ -838,7 +838,7 @@ class LibraryAdapter(CampusAdapter):
                     dryRun=True,
                     executed=False,
                     preview=preview,
-                    hint="取消预约预演校验通过（未执行）。确认后传 dryRun=false 执行。",
+                    hint="已核对取消预约信息（尚未执行）。待用户确认后传 dryRun=false 执行。",
                 )
 
             res = self._lib_api(

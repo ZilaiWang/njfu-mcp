@@ -42,7 +42,7 @@
 | `njfu_zhxg_leave_list` | `status(all\|pending\|approved\|rejected\|draft\|unreported)`, `page(int)`, `pageSize(int)`, `includeNotifications(bool)` | 查询「我的请假」与关联销假记录，默认附带未读数与近期流程通知 |
 | `njfu_zhxg_leave_detail` | `leaveId*(str)`, `includeReportBack(bool)`, `includeNotifications(bool)` | 单条请假详情、服务端审批流程日志、销假状态及关联通知 |
 | `njfu_zhxg_leave_notifications` | `limit(int)`, `onlyUnread(bool)`, `leaveId(str)`, `notificationId(str)` | 请假/销假各环节系统通知；传 `notificationId` 读原文 |
-| `njfu_zhxg_leave_apply` | `startTime*(str)`, `endTime*(str)`, `reason*(str)`, `destination*(str)`, `category(事假\|病假\|因公\|其他\|1\|2\|3\|4)`, `phone(str)`, `parentNotified(bool)`, `leaveTypeCode(str)`, `extendLeaveId(str)`, `saveDraft(bool)`, `dryRun(bool=true)` | 发起请假或续假；默认 `dryRun=true` 预演校验，确认后传 `dryRun=false` 提交 |
+| `njfu_zhxg_leave_apply` | `startTime*(str)`, `endTime*(str)`, `reason*(str)`, `destination*(str)`, `category(事假\|病假\|因公\|其他\|1\|2\|3\|4)`, `phone(str)`, `parentNotified(bool)`, `leaveTypeCode(str)`, `extendLeaveId(str)`, `saveDraft(bool)`, `dryRun(bool=true)` | 发起请假或续假；默认 `dryRun=true` 仅核对不提交，用户确认后传 `dryRun=false` 提交 |
 | `njfu_zhxg_leave_action` | `action*(report_back\|submit_draft\|withdraw\|cancel\|delete_draft\|withdraw_report_back\|cancel_report_back)`, `leaveId*(str)`, `reportBackId(str)`, `returnTime(str)`, `saveDraft(bool)`, `dryRun(bool=true)` | 销假、提交草稿、撤回/撤销请假或销假、删草稿；默认 `dryRun=true` |
 
 ## 5. 图书借阅系统（5 个）

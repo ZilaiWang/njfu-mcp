@@ -582,7 +582,7 @@ class BusAdapter(CampusAdapter):
                         dryRun=True,
                         executed=False,
                         preview=preview,
-                        hint="取消班车预约预演就绪（未执行）。确认后传 dryRun=false 删除该预约记录。",
+                        hint="已核对取消预约信息（尚未执行）。待用户确认后传 dryRun=false 删除该预约记录。",
                     )
                 res = self._api(
                     jar,
@@ -721,7 +721,7 @@ class BusAdapter(CampusAdapter):
                     dryRun=True,
                     executed=False,
                     preview=preview,
-                    hint="班次与表单信息校验通过（未提交预约）。确认无误后传 dryRun=false 正式提交。",
+                    hint="已核对班次与预约信息（尚未提交）。待用户确认后传 dryRun=false 提交预约。",
                 )
 
             create_body: dict[str, Any] = {

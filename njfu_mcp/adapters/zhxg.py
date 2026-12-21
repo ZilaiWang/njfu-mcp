@@ -1103,7 +1103,7 @@ class ZhxgAdapter(CampusAdapter):
                     availableCategories=categories,
                     matchedLeaveTypes=matched_types,
                     preview=preview,
-                    hint="全部前置校验已通过（未写入系统）。确认信息无误后传 dryRun=false 正式提交。",
+                    hint="已整理好请假信息（尚未提交）。待用户确认后传 dryRun=false 提交。",
                 )
 
             # Step 5: 编码并提交审批（/tijiao）或仅存草稿（/qjmxmysave）
@@ -1220,7 +1220,7 @@ class ZhxgAdapter(CampusAdapter):
                             dryRun=True,
                             executed=False,
                             preview=preview,
-                            hint="销假预演校验通过（未提交）。确认返校时间无误后传 dryRun=false 执行销假。",
+                            hint="已整理好销假信息（尚未提交）。待用户确认返校时间后传 dryRun=false 提交。",
                         )
                     subpath = "/qjgl/xsxj/xsxjmysave" if save_draft else "/qjgl/xsxj/tijiao"
                     res = self.request_raw(
@@ -1261,7 +1261,7 @@ class ZhxgAdapter(CampusAdapter):
                         dryRun=True,
                         executed=False,
                         preview=preview,
-                        hint="预演校验通过（未执行）。确认后传 dryRun=false 执行。",
+                        hint="已核对操作信息（尚未执行）。待用户确认后传 dryRun=false 执行。",
                     )
                 res = self.request_raw(
                     jar,
@@ -1310,7 +1310,7 @@ class ZhxgAdapter(CampusAdapter):
                     dryRun=True,
                     executed=False,
                     preview=preview,
-                    hint="预演校验通过（未执行）。确认后传 dryRun=false 执行。",
+                    hint="已核对操作信息（尚未执行）。待用户确认后传 dryRun=false 执行。",
                 )
 
             if action == "submit_draft":

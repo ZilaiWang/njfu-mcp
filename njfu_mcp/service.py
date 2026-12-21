@@ -372,7 +372,7 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "njfu_zhxg_leave_apply",
         "title": "发起请假 / 续假申请",
-        "description": "发起智慧学工请假或续假（自动匹配请假类型并执行服务端未销假与天数校验）。默认 dryRun=true 仅预演不落库；确认后传 dryRun=false 提交并返回最新状态与流程通知。",
+        "description": "发起智慧学工请假或续假（自动匹配请假类型并检查天数与未销假状态）。默认 dryRun=true 仅核对不提交；用户确认后传 dryRun=false 提交并返回最新状态与流程通知。",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -390,7 +390,7 @@ TOOLS: list[dict[str, Any]] = [
                 "leaveTypeCode": {"type": "string", "maxLength": 32, "description": "可选：时长匹配多个请假类型时指定类型代码。"},
                 "extendLeaveId": {"type": "string", "maxLength": 64, "description": "可选：续假时传原请假单 leaveId。"},
                 "saveDraft": {"type": "boolean", "description": "是否仅存草稿不提交审批，默认 false。"},
-                "dryRun": {"type": "boolean", "description": "是否仅做服务端预演校验不提交，默认 true。"},
+                "dryRun": {"type": "boolean", "description": "是否仅核对信息暂不提交，默认 true。"},
             },
             "required": ["startTime", "endTime", "reason", "destination"],
             "additionalProperties": False,
@@ -400,7 +400,7 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "njfu_zhxg_leave_action",
         "title": "销假 / 撤回 / 撤销 / 删草稿",
-        "description": "执行请假后续操作：report_back=销假 / submit_draft=提交草稿 / withdraw=撤回请假 / cancel=撤销请假 / delete_draft=删草稿 / withdraw_report_back=撤回销假 / cancel_report_back=撤销销假。默认 dryRun=true 预演，确认后传 dryRun=false 执行并返回流程通知。",
+        "description": "执行请假后续操作：report_back=销假 / submit_draft=提交草稿 / withdraw=撤回请假 / cancel=撤销请假 / delete_draft=删草稿 / withdraw_report_back=撤回销假 / cancel_report_back=撤销销假。默认 dryRun=true 仅核对不执行，用户确认后传 dryRun=false 执行并返回流程通知。",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -421,7 +421,7 @@ TOOLS: list[dict[str, Any]] = [
                 "reportBackId": {"type": "string", "maxLength": 64, "description": "可选：销假单 ID（省略自动按请假单匹配）。"},
                 "returnTime": {"type": "string", "pattern": DATETIME_RE, "description": "可选：销假时间 YYYY-MM-DD HH:MM（仅 report_back，省略取当前时间）。"},
                 "saveDraft": {"type": "boolean", "description": "销假时是否仅存草稿，默认 false。"},
-                "dryRun": {"type": "boolean", "description": "是否仅预演校验不执行，默认 true。"},
+                "dryRun": {"type": "boolean", "description": "是否仅核对暂不执行，默认 true。"},
             },
             "required": ["action", "leaveId"],
             "additionalProperties": False,
@@ -502,7 +502,7 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "njfu_lib_action",
         "title": "在线续借与取消预约",
-        "description": "执行图书借阅操作：renew=在线续借在借图书（不传 loanIds 则续借全部） / cancel_request=取消预约或委托借书。默认 dryRun=true 预演校验，确认后传 dryRun=false 执行。",
+        "description": "执行图书借阅操作：renew=在线续借在借图书（不传 loanIds 则续借全部） / cancel_request=取消预约或委托借书。默认 dryRun=true 仅核对不执行，用户确认后传 dryRun=false 执行。",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -514,7 +514,7 @@ TOOLS: list[dict[str, Any]] = [
                     "description": "可选：要续借的 loanId 列表（仅 renew，省略续借全部在借）。",
                 },
                 "requestId": {"type": "integer", "minimum": 1, "description": "预约/委托请求 ID（仅 cancel_request）。"},
-                "dryRun": {"type": "boolean", "description": "是否仅预演校验不执行，默认 true。"},
+                "dryRun": {"type": "boolean", "description": "是否仅核对暂不执行，默认 true。"},
             },
             "required": ["action"],
             "additionalProperties": False,
@@ -585,7 +585,7 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "njfu_badminton_action",
         "title": "淮安羽毛球预约 / 取消 / 候补",
-        "description": "执行淮安羽毛球场馆全流程操作：book=预约场地 / cancel=取消预约 / join_waitlist=加入候补 / cancel_waitlist=取消候补 / confirm_waitlist=确认候补 / read_notifications=通知全部已读。默认 dryRun=true 预演校验，确认后传 dryRun=false 执行。",
+        "description": "执行淮安羽毛球场馆全流程操作：book=预约场地 / cancel=取消预约 / join_waitlist=加入候补 / cancel_waitlist=取消候补 / confirm_waitlist=确认候补 / read_notifications=通知全部已读。默认 dryRun=true 仅核对不执行，用户确认后传 dryRun=false 执行。",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -604,7 +604,7 @@ TOOLS: list[dict[str, Any]] = [
                 },
                 "bookingId": {"type": "integer", "minimum": 1, "description": "预约记录 ID（cancel 必填）。"},
                 "waitlistId": {"type": "integer", "minimum": 1, "description": "候补记录 ID（cancel_waitlist / confirm_waitlist 必填）。"},
-                "dryRun": {"type": "boolean", "description": "是否仅预演校验不执行，默认 true。"},
+                "dryRun": {"type": "boolean", "description": "是否仅核对暂不执行，默认 true。"},
             },
             "required": ["action"],
             "additionalProperties": False,
@@ -649,7 +649,7 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "njfu_bus_action",
         "title": "白马班车预约 / 周五免费预约 / 取消",
-        "description": "执行白马班车预约全流程：book_regular=常规学生班车预约 / book_friday_free=周五免费班车预约（含选座与审批流） / cancel=取消预约。默认 dryRun=true 预演校验，确认后传 dryRun=false 提交。",
+        "description": "执行白马班车预约全流程：book_regular=常规学生班车预约 / book_friday_free=周五免费班车预约（含选座与审批流） / cancel=取消预约。默认 dryRun=true 仅核对不提交，用户确认后传 dryRun=false 提交。",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -663,7 +663,7 @@ TOOLS: list[dict[str, Any]] = [
                 "feedback": {"type": "string", "maxLength": 300, "description": "可选：意见反馈（仅 book_regular）。"},
                 "recordId": {"type": "string", "maxLength": 64, "description": "预约记录 ID（cancel 必填）。"},
                 "mode": {"type": "string", "enum": ["regular", "friday_free"], "description": "取消时指定所属表单类型，默认 regular。"},
-                "dryRun": {"type": "boolean", "description": "是否仅预演校验不提交，默认 true。"},
+                "dryRun": {"type": "boolean", "description": "是否仅核对暂不提交，默认 true。"},
             },
             "required": ["action"],
             "additionalProperties": False,

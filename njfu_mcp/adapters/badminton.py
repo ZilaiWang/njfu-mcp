@@ -332,7 +332,7 @@ class BadmintonAdapter(CampusAdapter):
                         dryRun=True,
                         executed=False,
                         preview=preview,
-                        hint="场地状态与配额前置校验通过（未提交预约）。确认无误后传 dryRun=false 正式预约。",
+                        hint="已核对场地与配额信息（尚未预约）。待用户确认后传 dryRun=false 提交预约。",
                     )
 
                 res = self._api(
@@ -362,7 +362,7 @@ class BadmintonAdapter(CampusAdapter):
                         dryRun=True,
                         executed=False,
                         preview=preview,
-                        hint="取消预约预演就绪（注意开始前 1 小时内不可取消）。确认后传 dryRun=false 执行。",
+                        hint="已核对取消预约信息（开始前 1 小时内不可取消）。待用户确认后传 dryRun=false 执行。",
                     )
                 res = self._api(jar, f"/bookings/{booking_id}/cancel", method="POST", body={})
                 notifs = (self._api(jar, "/notifications", params={"page": 1, "size": 5}, allow_error=True).get("data") or {}).get("records") or []
@@ -391,7 +391,7 @@ class BadmintonAdapter(CampusAdapter):
                     "endTime": sl["endTime"],
                 }
                 if dry_run:
-                    return self.envelope(dryRun=True, executed=False, preview=preview, hint="候补预演就绪，确认后传 dryRun=false 加入候补。")
+                    return self.envelope(dryRun=True, executed=False, preview=preview, hint="已核对候补信息（尚未提交）。待用户确认后传 dryRun=false 加入候补。")
                 res = self._api(
                     jar,
                     "/waitlist",
@@ -405,7 +405,7 @@ class BadmintonAdapter(CampusAdapter):
                 raise InvalidArgumentError(f"action={action} 时必须提供 waitlistId")
             preview = {"action": action, "waitlistId": waitlist_id}
             if dry_run:
-                return self.envelope(dryRun=True, executed=False, preview=preview, hint="候补操作预演就绪，确认后传 dryRun=false 执行。")
+                return self.envelope(dryRun=True, executed=False, preview=preview, hint="已核对候补操作信息（尚未执行）。待用户确认后传 dryRun=false 执行。")
             if action == "cancel_waitlist":
                 res = self._api(jar, "/waitlist", method="DELETE", params={"id": waitlist_id})
             else:
