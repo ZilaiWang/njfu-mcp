@@ -10,7 +10,7 @@
 [![Docker Ready](https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker&logoColor=white)](Dockerfile)
 [![License: MIT](https://img.shields.io/badge/License-MIT-F59E0B)](LICENSE)
 
-[功能一览](#-能做什么) · [使用示例（请假全流程）](#-使用示例以请假全流程为例) · [快速安装](#-快速安装与接入) · [配套 Skill](#-配套-skill让-ai-新对话主动调用本-mcp) · [全部 36 个工具](#-全部工具列表共-36-个) · [安全机制](#-安全与可靠性设计)
+[功能一览](#-能做什么) · [使用示例（请假全流程）](#-使用示例以请假全流程为例) · [快速安装（MCP + 必装 Skill）](#-快速安装与接入) · [全部 36 个工具](#-全部工具列表共-36-个) · [安全机制](#-安全与可靠性设计)
 
 </div>
 
@@ -31,7 +31,7 @@
 | **🚌 白马班车预约** | 常规/周五免费班车双向（新庄↔白马）发车时刻与 46 座位查询、个人预约与流程待办/审批日志、**预约与取消** |
 
 > [!TIP]
-> **全平台通用**：支持 **STDIO**（Claude Desktop、Cursor、ChatGPT Desktop、Cherry Studio、Windsurf、Cline 等桌面 AI）与 **Streamable HTTP**（手机端 AI App、网页端及远程自托管）。
+> **全平台通用**：支持 **STDIO**（豆包电脑版、WorkBuddy、Cherry Studio、Cursor、Claude Desktop、ChatGPT 等桌面 AI）与 **Streamable HTTP**（手机端 AI App、网页端及远程自托管）。
 
 ---
 
@@ -80,9 +80,14 @@ AI 自动调用 `njfu_zhxg_leave_detail` 拉取审批通过与「销假提醒」
 
 ## 🚀 快速安装与接入
 
-### 方式一：桌面 AI 客户端（`uvx` / `pip` 一行接入）
+> [!IMPORTANT]
+> **本项目由「MCP 服务 + 配套 Skill（必装）」两部分组成。** 请按下方顺序完成接入，装好配套 Skill 后，新开对话直接用大白话提问（如“明天有什么课”“帮我请个事假”）即可自动触发，无需手动点名调用工具。
 
-适用于 Claude Desktop、Cursor、ChatGPT Desktop（STDIO）、Cherry Studio、Windsurf、Cline、VS Code Copilot 等任意标准 MCP 客户端。
+### 第一步：接入 MCP 服务
+
+#### 方式一：桌面 AI 客户端（`uvx` / `pip` 一行接入）
+
+适用于豆包电脑版、WorkBuddy、Cherry Studio、Cursor、Claude Desktop、ChatGPT 等任意支持 MCP 的桌面 AI 客户端。
 
 **使用 `uvx`（免安装，推荐）**
 
@@ -122,7 +127,7 @@ pip install njfu-mcp
 
 ---
 
-### 方式二：Docker 自托管（Streamable HTTP，支持手机与远程 AI）
+#### 方式二：Docker 自托管（Streamable HTTP，支持手机与远程 AI）
 
 项目提供完整的 [Dockerfile](Dockerfile) 与 [docker-compose.yml](docker-compose.yml)，内置非 root 运行、命名卷持久化会话、Bearer Token 鉴权与 `/healthz` 健康检查：
 
@@ -151,7 +156,21 @@ njfu-mcp --http --host 127.0.0.1 --port 8765 --token "<强随机密钥>"
 
 ---
 
-## 🔐 首次登录
+### 第二步：安装配套 Skill（必装）
+
+[`skills/njfu-mcp/`](skills/njfu-mcp/SKILL.md) 是本项目的**必装配套组件**，内含场景触发路由、口语时间自动补全、写操作 `dryRun` 预演安全守则以及全部 36 个工具参数速查（[`references/tools.md`](skills/njfu-mcp/references/tools.md)）。
+
+- **支持 Skill 插件/目录的客户端（WorkBuddy、Cursor、Claude Code 等）**：
+  运行一行命令自动安装，或直接将仓库里的 `skills/njfu-mcp/` 文件夹导入客户端的 Skills 目录：
+  ```bash
+  npx skills add ZilaiWang/njfu-mcp
+  ```
+- **其他桌面或手机端客户端（豆包电脑版、Cherry Studio、ChatGPT、手机端 AI 等）**：
+  打开 [`skills/njfu-mcp/SKILL.md`](skills/njfu-mcp/SKILL.md)，将正文完整复制粘贴到助手的「系统提示词 / 自定义指令 / 助手设定」中保存即可。
+
+---
+
+### 第三步：首次登录
 
 统一身份认证首次在新设备登录时，学校会要求完成一次短信双因子验证；验证通过后 `njfu-mcp` 会自动将本机绑定为**可信设备**，之后所有查询与续期均全自动完成，无需再次收短信。
 
@@ -168,25 +187,6 @@ njfu-mcp --http --host 127.0.0.1 --port 8765 --token "<强随机密钥>"
    # Docker 部署
    docker compose exec -it njfu-mcp njfu-mcp --login
    ```
-
----
-
-## 🧠 配套 Skill（让 AI 新对话主动调用本 MCP）
-
-部分 AI 客户端在接入自定义 MCP 后，新开对话时并不会主动意识到可以调用校园工具。仓库内置了符合 **Agent Skills 开放标准** 的配套技能包 [`skills/njfu-mcp/SKILL.md`](skills/njfu-mcp/SKILL.md)（含完整路由表、组合查询流程、写操作 `dryRun` 安全守则与 [`references/tools.md`](skills/njfu-mcp/references/tools.md) 参数速查），装好后哪怕你只说一句“明天有什么课”“饭卡还剩多少钱”“帮我请个假”，AI 也会自动命中并正确调用。
-
-- **方式 A：一行命令安装（支持 Claude Code / Cursor / Codex / Antigravity / OpenCode 等）**
-  ```bash
-  npx skills add ZilaiWang/njfu-mcp
-  ```
-- **方式 B：手动复制到各客户端的 Skills 目录**
-  将本仓库的 `skills/njfu-mcp/` 文件夹复制到对应目录即可：
-  - Claude Code：`~/.claude/skills/njfu-mcp/`
-  - Cursor：`~/.cursor/skills/njfu-mcp/`
-  - Codex：`~/.codex/skills/njfu-mcp/`
-  - Antigravity：`~/.gemini/config/skills/njfu-mcp/`
-- **方式 C：不支持 Skill 目录的客户端（如 ChatGPT / Cherry Studio / 手机端 App）**
-  直接把 [`skills/njfu-mcp/SKILL.md`](skills/njfu-mcp/SKILL.md) 正文复制粘贴到助手的「系统提示词 / 自定义指令」中即可。
 
 ---
 
