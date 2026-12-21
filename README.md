@@ -10,7 +10,7 @@
 [![Docker Ready](https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker&logoColor=white)](Dockerfile)
 [![License: MIT](https://img.shields.io/badge/License-MIT-F59E0B)](LICENSE)
 
-[功能一览](#-能做什么) · [使用示例（请假全流程）](#-使用示例以请假全流程为例) · [快速安装](#-快速安装与接入) · [全部 36 个工具](#-全部工具列表共-36-个) · [安全机制](#-安全与可靠性设计)
+[功能一览](#-能做什么) · [使用示例（请假全流程）](#-使用示例以请假全流程为例) · [快速安装](#-快速安装与接入) · [配套 Skill](#-配套-skill让-ai-新对话主动调用本-mcp) · [全部 36 个工具](#-全部工具列表共-36-个) · [安全机制](#-安全与可靠性设计)
 
 </div>
 
@@ -168,6 +168,25 @@ njfu-mcp --http --host 127.0.0.1 --port 8765 --token "<强随机密钥>"
    # Docker 部署
    docker compose exec -it njfu-mcp njfu-mcp --login
    ```
+
+---
+
+## 🧠 配套 Skill（让 AI 新对话主动调用本 MCP）
+
+部分 AI 客户端在接入自定义 MCP 后，新开对话时并不会主动意识到可以调用校园工具。仓库内置了符合 **Agent Skills 开放标准** 的配套技能包 [`skills/njfu-mcp/SKILL.md`](skills/njfu-mcp/SKILL.md)（含完整路由表、组合查询流程、写操作 `dryRun` 安全守则与 [`references/tools.md`](skills/njfu-mcp/references/tools.md) 参数速查），装好后哪怕你只说一句“明天有什么课”“饭卡还剩多少钱”“帮我请个假”，AI 也会自动命中并正确调用。
+
+- **方式 A：一行命令安装（支持 Claude Code / Cursor / Codex / Antigravity / OpenCode 等）**
+  ```bash
+  npx skills add ZilaiWang/njfu-mcp
+  ```
+- **方式 B：手动复制到各客户端的 Skills 目录**
+  将本仓库的 `skills/njfu-mcp/` 文件夹复制到对应目录即可：
+  - Claude Code：`~/.claude/skills/njfu-mcp/`
+  - Cursor：`~/.cursor/skills/njfu-mcp/`
+  - Codex：`~/.codex/skills/njfu-mcp/`
+  - Antigravity：`~/.gemini/config/skills/njfu-mcp/`
+- **方式 C：不支持 Skill 目录的客户端（如 ChatGPT / Cherry Studio / 手机端 App）**
+  直接把 [`skills/njfu-mcp/SKILL.md`](skills/njfu-mcp/SKILL.md) 正文复制粘贴到助手的「系统提示词 / 自定义指令」中即可。
 
 ---
 
