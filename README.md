@@ -160,13 +160,13 @@ njfu-mcp --http --host 127.0.0.1 --port 8765 --token "<强随机密钥>"
 
 [`skills/njfu-mcp/`](skills/njfu-mcp/SKILL.md) 是本项目的**必装配套组件**，内含场景触发路由、口语时间自动补全、写操作 `dryRun` 预演安全守则以及全部 36 个工具参数速查（[`references/tools.md`](skills/njfu-mcp/references/tools.md)）。
 
-- **支持 Skill 插件/目录的客户端（WorkBuddy、Cursor、Claude Code 等）**：
-  运行一行命令自动安装，或直接将仓库里的 `skills/njfu-mcp/` 文件夹导入客户端的 Skills 目录：
-  ```bash
-  npx skills add ZilaiWang/njfu-mcp
-  ```
-- **其他桌面或手机端客户端（豆包电脑版、Cherry Studio、ChatGPT、手机端 AI 等）**：
-  打开 [`skills/njfu-mcp/SKILL.md`](skills/njfu-mcp/SKILL.md)，将正文完整复制粘贴到助手的「系统提示词 / 自定义指令 / 助手设定」中保存即可。
+运行一行命令自动安装，或直接将仓库中的 `skills/njfu-mcp/` 文件夹导入客户端的 Skills 目录：
+
+```bash
+npx skills add ZilaiWang/njfu-mcp
+```
+
+> 如所用的客户端暂不支持直接安装 Skill，也可将 [`skills/njfu-mcp/SKILL.md`](skills/njfu-mcp/SKILL.md) 正文复制到助手的系统提示词 / 自定义指令中作为兜底。
 
 ---
 
