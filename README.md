@@ -10,7 +10,7 @@
 [![Docker Ready](https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker&logoColor=white)](Dockerfile)
 [![License: MIT](https://img.shields.io/badge/License-MIT-F59E0B)](LICENSE)
 
-[功能一览](#-能做什么) · [使用示例（请假全流程）](#-使用示例以请假全流程为例) · [快速安装（MCP + 必装 Skill）](#-快速安装与接入) · [全部 36 个工具](#-全部工具列表共-36-个) · [安全机制](#-安全与可靠性设计)
+[功能一览](#-能做什么) · [使用示例（请假全流程）](#-使用示例以请假全流程为例) · [快速安装（MCP + 必装 Skill）](#-快速安装与接入) · [全部 36 个工具](#-全部工具列表共-36-个) · [安全机制](#-安全与可靠性)
 
 </div>
 
@@ -50,7 +50,7 @@ flowchart LR
 
 ### 对话示意
 
-> **你**：帮我请个事假，明天 09:00 出校，后天 20:00 返校，事由是回家，地点写江苏南京。
+> **你**：豆包，我打算明早九点回南京的家，后天晚上八点回来，帮我请个事假。
 
 AI 自动调用 `njfu_zhxg_leave_apply(..., dryRun=true)` 完成智慧学工前置校验（未提交）：
 
@@ -166,7 +166,7 @@ njfu-mcp --http --host 127.0.0.1 --port 8765 --token "<强随机密钥>"
 npx skills add ZilaiWang/njfu-mcp
 ```
 
-> 如所用的客户端暂不支持直接安装 Skill，也可将 [`skills/njfu-mcp/SKILL.md`](skills/njfu-mcp/SKILL.md) 正文复制到助手的系统提示词 / 自定义指令中作为兜底。
+> 如所用的客户端暂不支持直接安装 Skill，也可将 [`skills/njfu-mcp/SKILL.md`](skills/njfu-mcp/SKILL.md) 正文复制到助手的系统提示词 / 自定义指令中。
 
 ---
 
@@ -278,7 +278,7 @@ npx skills add ZilaiWang/njfu-mcp
 
 ---
 
-## 🛡️ 安全与可靠性设计
+## 🛡️ 安全与可靠性
 
 - **写操作默认预演**：教务模块严格只读，绝不触碰选课、退课、评教、改密接口；请假、销假、续借、羽毛球与班车预约等写操作默认 `dryRun=true`，预演校验并由用户确认后再正式提交。
 - **防锁号熔断与温和限流**：密码错误或触发安全验证立即熔断停止重试；内置密码登录（3s）与发短信（30s）冷却、跨进程文件锁单飞续期与同域名限速。
@@ -289,23 +289,7 @@ npx skills add ZilaiWang/njfu-mcp
 
 ---
 
-## 🧪 开发与验证
-
-```bash
-# 运行离线单元测试（零网络请求）
-python3 -W error -m unittest discover -s tests -v
-
-# 离线检查本机配置权限与熔断状态
-njfu-mcp --status
-
-# 无登录态检测各校园系统公网入口连通性
-njfu-mcp --probe
-
-# 登录后执行全量只读接口验证
-njfu-mcp --discover
-```
-
-## 📄 免责声明与开源协议
+## 免责声明与开源协议
 
 - 本项目为南京林业大学学生社区开源工具，与学校官方无隶属关系，仅供个人学习与便捷查询使用。请合理控制查询频率，遵守校园信息系统相关管理规定。
 - 基于 [MIT License](LICENSE) 开源。
