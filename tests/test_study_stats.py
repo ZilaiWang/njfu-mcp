@@ -88,6 +88,11 @@ class StudyTests(unittest.TestCase):
             self.assertEqual(result["excluded"], {"changedBoundaries": 1})
             self.assertEqual(result["recorded"]["sessions"], 0)
         self.assertEqual(before, self.path.read_bytes())
+        self.assertIsNone(stats["totalReservations"])
+        self.assertEqual(stats["verifiedReservations"], 1)
+        self.assertIsNone(stats["missingReservations"])
+        self.assertIsNone(stats["coveragePercent"])
+        self.assertFalse(stats["detailsComplete"])
 
     def test_matched_missing_or_broken_details_never_use_list_duration(self):
         key = hashlib.sha256(b"synthetic").hexdigest()
@@ -119,6 +124,11 @@ class StudyTests(unittest.TestCase):
                 "dateFrom": DAY.isoformat(), "dateTo": DAY.isoformat()
             })["studyStats"]
         self.assertEqual(before, self.path.read_bytes())
+        self.assertIsNone(stats["totalReservations"])
+        self.assertEqual(stats["verifiedReservations"], 2)
+        self.assertIsNone(stats["missingReservations"])
+        self.assertIsNone(stats["coveragePercent"])
+        self.assertFalse(stats["detailsComplete"])
         self.assertEqual(stats["recorded"]["minutes"], 180)
         self.assertEqual(stats["recorded"]["awayMinutes"], 20)
         self.assertEqual(stats["estimated"]["minutes"], 45)

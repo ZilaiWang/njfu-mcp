@@ -11,6 +11,42 @@ DAY = timedelta(days=1)
 MINUTE = timedelta(minutes=1)
 
 
+def add_coverage(result, *, total, seen, list_complete, verified_details=True):
+    """总数以查询方提供的范围为准，未知总数不得用已读条数替代。"""
+    skipped = result["excluded"]
+    exempt = sum(skipped.get(k, 0) for k in ("cancelled", "violation", "unfinished"))
+    verified = sum(result[k]["sessions"] for k in ("recorded", "estimated")) if verified_details else 0
+    if total is not None and (total < seen or total < verified + exempt):
+        total = None
+    eligible = None if total is None else total - exempt
+    missing = None if eligible is None else eligible - verified
+    percent = round(100 * verified / eligible, 2) if eligible else None
+    if percent is not None and missing:
+        percent = min(99.99, percent)
+    complete = bool(verified_details and list_complete and seen == total and missing == 0
+                    and not result.get("truncated") and not any(
+                        v for k, v in skipped.items() if k not in {"cancelled", "violation", "unfinished"}
+                    ))
+
+    def show(value):
+        return "未知" if value is None else str(value)
+
+    rate = f"{percent:g}%" if percent is not None else ("未知" if eligible is None else "不适用")
+    summary = (f"预约总数 {show(total)}，已读 {seen}，不适用 {exempt}，已核验 {verified}，"
+               f"缺失 {show(missing)}，数据覆盖率 {rate}。")
+    if not complete:
+        summary += "数据不完整，仅显示当前可统计部分，不能作为完整学期总时长。"
+    else:
+        summary += "只覆盖本次查询返回的已结束预约，不能据此推断未查询的学期时段。"
+    if result["estimated"]["sessions"]:
+        summary += "估算时长单列，不计入按记录计算的时长。"
+    result.update(totalReservations=total, seenReservations=seen, exemptReservations=exempt,
+                  eligibleReservations=eligible, verifiedReservations=verified,
+                  missingReservations=missing, coveragePercent=percent, detailsComplete=complete,
+                  coverageSummary=summary, listComplete=bool(list_complete and total == seen))
+    result["note"] = summary + result.get("note", "")
+
+
 @dataclass(frozen=True)
 class Session:
     spans: Intervals
@@ -19,7 +55,7 @@ class Session:
     room: str = ""
 
 
-def _without_overlap(sessions, excluded):
+def _without_overlap(sessions, excluded, conflicts=None):
     # 不同编号覆盖同一时段时，整组留待核查，避免重复计时。
     group = []
     until = None
@@ -30,6 +66,8 @@ def _without_overlap(sessions, excluded):
                 yield group[0]
             else:
                 excluded["overlap"] += len(group)
+                if conflicts is not None:
+                    conflicts.update(group)
             group = []
         until = max(end, until) if group else end
         group.append(session)
@@ -37,6 +75,8 @@ def _without_overlap(sessions, excluded):
         yield group[0]
     elif group:
         excluded["overlap"] += len(group)
+        if conflicts is not None:
+            conflicts.update(group)
 
 
 def _bucket(sessions, low, high, breaks_known):
@@ -85,7 +125,7 @@ def _bucket(sessions, low, high, breaks_known):
 
 
 def summarize(sessions: Iterable[Session], first: date, last: date, *,
-              excluded: Optional[dict[str, int]] = None, breaks_known: bool = True) -> dict:
+              excluded: Optional[dict[str, int]] = None, breaks_known: bool = True, conflicts=None) -> dict:
     """日期两端均包含，计时区间左闭右开。按记录和估算分别给出指标。"""
     if first > last or last == date.max:
         raise ValueError("日期范围无效")
@@ -94,7 +134,7 @@ def summarize(sessions: Iterable[Session], first: date, last: date, *,
     skipped = Counter(excluded or {})
     groups = {"recorded": [], "estimated": []}
     selected = (s for s in sessions if s.spans[0][0] < high and s.spans[-1][1] > low)
-    for session in _without_overlap(selected, skipped):
+    for session in _without_overlap(selected, skipped, conflicts):
         groups[session.basis].append(session)
     return {
         "dateFrom": first.isoformat(), "dateTo": last.isoformat(), "timezone": "UTC+08:00",

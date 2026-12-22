@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Optional
 
 from .duration import Event, RecordError, study_intervals
-from .study_stats import Session, summarize
+from .study_stats import Session, add_coverage, summarize
 
 
 def local_details(path: Path, first: date, last: date) -> dict[str, Optional[Session]]:
@@ -46,4 +46,5 @@ def local_stats(path: Path, first: date, last: date) -> dict:
     excluded = Counter("invalidEvents" for session in details.values() if session is None)
     result = summarize(sessions, first, last, excluded=excluded)
     result["note"] = "仅含本机已同步的预约，已扣除成对暂离。系统结束单列估算，无法代表未同步的日期。"
+    add_coverage(result, total=None, seen=len(details), list_complete=False)
     return result

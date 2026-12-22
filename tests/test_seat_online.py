@@ -30,6 +30,7 @@ class OnlineTests(unittest.TestCase):
     def setUp(self):
         self.auth = Mock()
         self.adapter = LibseatAdapter(self.auth)
+        self.adapter._ensure_session = Mock()
         self.service = CampusService(libseat=self.adapter)
         self.api = self.adapter._api_json = Mock()
         for guard in [patch("njfu_mcp.adapters.libseat.time.sleep"),

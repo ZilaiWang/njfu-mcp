@@ -21,3 +21,4 @@ auth.lock
 *.sqlite3-*
 *.db
 *.db-*
+study-cache/

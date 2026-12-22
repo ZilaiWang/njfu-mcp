@@ -9,7 +9,8 @@ import hashlib
 from typing import Optional
 
 from ..duration import Event, RecordError
-from ..study_stats import Session, summarize
+from ..study_cache import digest
+from ..study_stats import Session, add_coverage, summarize
 from .seat_events import complete_session
 
 BEIJING = timezone(timedelta(hours=8))
@@ -27,6 +28,7 @@ class Booking:
     end: Optional[datetime]
     floor: str
     room: str
+    version: str
 
     def estimate(self):
         if not self.start:
@@ -93,7 +95,11 @@ def _parse(row):
         value = first.get(key) or row.get(key)
         return value.strip()[:40] if isinstance(value, str) else ""
 
-    return Booking(start, end, label("labName"), label("roomName"))
+    floor, room = label("labName"), label("roomName")
+    # 版本同时包含列表修改时间和关键字段，解析规则变动时升级常量。
+    version = digest("seat-v1", status, str(start), str(end), floor, room,
+                     row.get("gmtModified"), row.get("resvBeginTime"), row.get("resvEndTime"))
+    return Booking(start, end, floor, room, version)
 
 
 def _operation(item, number):
@@ -174,46 +180,87 @@ class History:
                 self.records[key] = "conflictingId"
         return len(self.records) - before
 
-    def result(self, first, last, pages, truncated, details=None, fetch_page=None):
-        sessions = []
+    def result(self, first, last, pages, truncated, details=None, fetch_page=None, *,
+               total=None, cache=None, recheck=False):
+        sessions, pending, verified = [], [], {}
         reasons = self.excluded.copy()
-        opened = 0
+        list_complete = not truncated
+        opened = hits = retried = 0
+        if cache:
+            stale = (number for (field, number), row in self.records.items()
+                     if field == "resvId" and not isinstance(row, Booking))
+            cache.discard(stale)
         for key, item in self.records.items():
-            if isinstance(item, Booking):
-                if fetch_page is not None:
-                    field, number = key
-                    if (field != "resvId" or not number.isascii() or not number.isdecimal()
-                            or len(number) > 20 or number.startswith("0")):
-                        item = "missingId"
-                    elif opened >= MAX_DETAILS:
-                        truncated = True
-                        item = "detailLimit"
-                    else:
-                        opened += 1
-                        item = _read_operations(item, int(number), fetch_page)
-                elif details is not None:
-                    item = _match(key, item, details)
+            if isinstance(item, Booking) and fetch_page is not None:
+                field, number = key
+                if (field != "resvId" or not number.isascii() or not number.isdecimal()
+                        or len(number) > 20 or number.startswith("0")):
+                    reasons["missingId"] += 1
+                    continue
+                session, attempt = cache.lookup(number, item.version, item) if cache else (None, None)
+                if session is not None:
+                    hits += 1
+                    verified[number] = (item.version, session)
                 else:
-                    item = item.estimate()
+                    pending.append((number, item, attempt))
+                continue
+            if isinstance(item, Booking):
+                item = _match(key, item, details) if details is not None else item.estimate()
             if isinstance(item, Session):
                 sessions.append(item)
             else:
                 reasons[item] += 1
-        result = summarize(sessions, first, last, excluded=reasons,
+
+        # 未尝试项优先，异常按最早尝试时间轮换。显式复核可优先检查异常。
+        def priority(row):
+            attempted = row[2]
+            first_group = (attempted is not None) if recheck else (attempted is None)
+            return (not first_group, attempted or 0)
+
+        pending.sort(key=priority)
+        for number, booking, attempt in pending[:MAX_DETAILS]:
+            opened += 1
+            retried += int(attempt is not None)
+            if cache:
+                cache.save(number, booking.version, None)
+            value = _read_operations(booking, int(number), fetch_page)
+            if cache:
+                cache.save(number, booking.version, value)
+            if isinstance(value, Session):
+                verified[number] = (booking.version, value)
+            else:
+                reasons[value] += 1
+        if len(pending) > opened:
+            truncated = True
+            reasons["detailLimit"] += len(pending) - opened
+
+        sessions.extend(session for _, session in verified.values())
+        conflicts = set()
+        result = summarize(sessions, first, last, excluded=reasons, conflicts=conflicts,
                            breaks_known=details is not None or fetch_page is not None)
+        if cache and conflicts:
+            for number, (version, session) in verified.items():
+                if session in conflicts:
+                    cache.save(number, version, "overlap")
+
         note = "仅按列表估算，未扣暂离。使用 online 可读取本人操作明细。"
         if fetch_page is not None:
-            result["detailsRead"] = opened
-            result["detailsComplete"] = not truncated and not any(
-                n for key, n in result["excluded"].items()
-                if key not in {"cancelled", "violation", "unfinished"}
-            )
+            result.update(detailsRead=opened, cacheEnabled=cache is not None,
+                          cacheHits=hits, rechecked=retried)
             note = "按本人操作记录扣除成对暂离，系统结束单列估算。缺失、异常或超限明细不计时，见 excluded。"
+            if cache is None:
+                note += "未确认当前账号，未读取或写入缓存。"
         elif details is not None:
             note = ("只统计在线编号、签到和结束时间均与本地相符的完整明细。暂离来自本地，"
                     "未匹配的预约不计时。未下载新明细，也无法识别起止不变的明细修订。")
-        result.update(
-            pagesRead=pages, duplicates=self.duplicates, truncated=truncated,
-            note=("仅显示部分预约，请缩小日期范围。" if truncated else "") + note,
-        )
+        result.update(pagesRead=pages, duplicates=self.duplicates, truncated=truncated, note=note)
+        add_coverage(result, total=total, seen=len(self.records), list_complete=list_complete,
+                     verified_details=fetch_page is not None or details is not None)
+        if fetch_page is not None:
+            result["resumeAvailable"] = bool(cache and not result["detailsComplete"])
+            if result["resumeAvailable"]:
+                if not result["listComplete"]:
+                    result["note"] += "列表总数或范围未核实，请缩小日期范围。"
+                else:
+                    result["note"] += "可由本人再次调用 resume 续查。"
         return result

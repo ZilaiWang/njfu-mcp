@@ -18,3 +18,4 @@ data
 **/*.sqlite3-*
 **/*.db
 **/*.db-*
+**/study-cache/

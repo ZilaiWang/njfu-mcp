@@ -37,6 +37,7 @@ class BrowserTests(unittest.TestCase):
         result = self.reader.collect(*self.days)
         self.assertEqual(result["detailsRead"], 2)
         self.assertFalse(result["truncated"])
+        self.assertEqual(result["coveragePercent"], 100)
         self.assertEqual(result["recorded"]["minutes"], 90)
         self.assertEqual(result["recorded"]["awayMinutes"], 30)
         self.assertNotIn("身份占位", str(result))
@@ -44,6 +45,9 @@ class BrowserTests(unittest.TestCase):
     def test_limit_and_incomplete_dialog(self):
         result = self.reader.collect(*self.days, limit=1)
         self.assertTrue(result["truncated"])
+        self.assertEqual(result["missingReservations"], 1)
+        self.assertEqual(result["coveragePercent"], 50)
+        self.assertFalse(result["detailsComplete"])
         self.page.get_by_text("测试缺页").click()
         with self.assertRaisesRegex(self.module.PageProblem, "条数不符"):
             self.reader.collect(*self.days)

@@ -12,7 +12,7 @@ from playwright.sync_api import BrowserContext, Error, Locator, Page, sync_playw
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 from ..duration import Event
-from ..study_stats import Session, summarize
+from ..study_stats import Session, add_coverage, summarize
 from .seat_events import complete_session
 
 PORTAL = "https://webvpn.njfu.edu.cn/"
@@ -267,6 +267,7 @@ class SeatReader:
         stats.update(pagesRead=pages, detailsRead=opened, truncated=truncated,
                      note=("只读取了部分预约，请缩小日期范围。" if truncated else "") +
                           "按网页筛选结果计算，已扣成对暂离，系统结束单列估算。")
+        add_coverage(stats, total=total, seen=len(seen), list_complete=not truncated)
         return stats
 
 

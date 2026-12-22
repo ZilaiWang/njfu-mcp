@@ -674,13 +674,16 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "njfu_seat_status",
         "title": "个人学习时长统计",
-        "description": "查询本人在馆时长。online 自动读取已结束预约的操作记录，扣除暂离，单次最多10条明细。按记录与估算分开报告，留意 truncated 和 excluded。",
+        "description": "查询本人在馆时长。online 按账号缓存，每次最多新读10条明细。必须展示 coverageSummary 的预约总数、已核验数、缺失数和覆盖率。仅按记录与估算分别报告，禁止把部分结果当作学期总时长。",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "dateFrom": {"type": "string", "pattern": DATE_RE, "description": "起始日，默认含结束日在内的90天。"},
                 "dateTo": {"type": "string", "pattern": DATE_RE, "description": "结束日，默认北京时间今天。"},
                 "source": {"type": "string", "enum": ["online", "list", "local", "browser", "matched"], "description": "online 复用 MCP 登录读取明细，list 只估算未扣暂离时长。local 只读本机库，matched 联网核对本地明细，browser 经本人确认打开网页。有本机库配置默认 local，否则 online。"},
+                "resume": {"type": "boolean", "description": "续查本人最近未完成范围，不能另传日期。"},
+                "refresh": {"type": "boolean", "description": "忽略所选范围缓存，重新核验。后续批次用 resume。"},
+                "recheck": {"type": "boolean", "description": "优先复核异常和中断记录，复用正常缓存。"},
             },
             "additionalProperties": False,
         },
@@ -1175,4 +1178,7 @@ class CampusService:
             date_from=args.get("dateFrom") or "",
             date_to=args.get("dateTo") or "",
             source=args.get("source") or "",
+            resume=bool(args.get("resume")),
+            refresh=bool(args.get("refresh")),
+            recheck=bool(args.get("recheck")),
         )

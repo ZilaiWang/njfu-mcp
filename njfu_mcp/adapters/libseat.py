@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+from contextlib import nullcontext
 import html as htmllib
 import http.cookiejar
 import json
@@ -16,6 +17,7 @@ from typing import Any, Optional
 import urllib.parse
 import urllib.request
 
+from ..study_cache import account_key, study_cache
 from ..study_db import local_details, local_stats
 from .seat_history import BEIJING, History
 from ..auth import EHALL_SERVICE, UiaAuthManager
@@ -51,11 +53,19 @@ class LibseatAdapter(CampusAdapter):
         self._vpn_base: str = ""
         self._token: str = ""
         self._query_lock = Lock()
+        self._owner = None
         self.browser_mode = ""
 
     def authenticated(self, action):
         # 仅复用 MCP 会话。过期后交给用户处理，避免自动输密或重放整批预约。
         return action(self.auth.load_jar())
+
+    def _accept_user(self, info):
+        owner = account_key(info.get("accNo"))
+        if self._owner is not None and owner != self._owner:
+            raise AuthExpiredError("座位会话账号发生变化，已停止查询", system="libseat")
+        self._owner = owner
+        self._token = str(info.get("token") or "")
 
     def _online(self, query):
         # 同一次翻页可复用认证结果，不跨查询或并发请求保留座位令牌。
@@ -65,9 +75,13 @@ class LibseatAdapter(CampusAdapter):
                     return query(jar)
                 finally:
                     self._token = self._vpn_base = ""
+                    self._owner = None
 
         try:
             return self.authenticated(run)
+        except (sqlite3.Error, OSError):
+            raise NjfuError("学习缓存不可用，请检查本机配置目录及文件权限",
+                            kind="study_cache_error", system="libseat") from None
         except NjfuError as error:
             # 通用 HTTP 层可能携带响应正文，不转交给模型。
             error.detail = None
@@ -96,7 +110,7 @@ class LibseatAdapter(CampusAdapter):
         except json.JSONDecodeError:
             j_check = {}
         if isinstance(j_check, dict) and j_check.get("code") == 0 and isinstance(j_check.get("data"), dict):
-            self._token = str(j_check["data"].get("token") or "")
+            self._accept_user(j_check["data"])
             return self._vpn_base
 
         # 经 WebVPN 走 auth/address -> authcenter -> CAS -> doAuth -> auth/token
@@ -157,7 +171,7 @@ class LibseatAdapter(CampusAdapter):
             raise SchemaChangedError("图书馆座位用户信息未返回 JSON", system="libseat") from e
         if not isinstance(j_me, dict) or j_me.get("code") != 0 or not isinstance(j_me.get("data"), dict):
             raise AuthExpiredError("图书馆座位登录后仍未获得有效会话", system="libseat")
-        self._token = str(j_me["data"].get("token") or "")
+        self._accept_user(j_me["data"])
         return self._vpn_base
 
     def _api_json(
@@ -212,7 +226,13 @@ class LibseatAdapter(CampusAdapter):
 
         raise AuthExpiredError("图书馆座位接口鉴权失败", system="libseat")
 
-    def get_status(self, *, date_from="", date_to="", source=""):
+    def get_status(self, *, date_from="", date_to="", source="", refresh=False, resume=False, recheck=False):
+        if refresh and (resume or recheck):
+            raise InvalidArgumentError("刷新不能同时指定续传或异常复核")
+        if resume and (date_from or date_to):
+            raise InvalidArgumentError("续传使用已保存的起止日期，请勿同时指定日期")
+        if (resume or refresh or recheck) and source not in ("", "online"):
+            raise InvalidArgumentError("只有 online 支持刷新、续传和异常复核")
         try:
             last = datetime.date.fromisoformat(date_to) if date_to else datetime.datetime.now(BEIJING).date()
             first = datetime.date.fromisoformat(date_from) if date_from else last - datetime.timedelta(days=89)
@@ -222,6 +242,8 @@ class LibseatAdapter(CampusAdapter):
             raise InvalidArgumentError("请检查起止日期及其先后顺序") from None
 
         path_setting = os.environ.get("NJFU_STUDY_DB", "")
+        if not source and (refresh or resume or recheck):
+            source = "online"
         if not source:
             source = "local" if path_setting else "online"
         details = None
@@ -252,7 +274,7 @@ class LibseatAdapter(CampusAdapter):
         if source not in ("online", "list", "matched"):
             raise InvalidArgumentError("不支持的数据来源")
 
-        def query(jar):
+        def read_range(jar, first, last, cache):
             history = History()
             page_size, max_pages = 50, 10
             expected = None
@@ -264,6 +286,9 @@ class LibseatAdapter(CampusAdapter):
                     "page": page, "pageNum": page_size, "orderKey": "gmt_create", "orderModel": "desc",
                 })
                 rows = _items(response)
+                if cache and any(isinstance(row, dict) and account_key(row.get("appAccNo")) != self._owner
+                                 for row in rows):
+                    raise AuthExpiredError("预约列表与当前账号不符，已停止查询", system="libseat")
                 count = response.get("count")
                 if type(count) is int and count >= 0:
                     if expected is not None and expected != count:
@@ -287,8 +312,27 @@ class LibseatAdapter(CampusAdapter):
                 return _items(payload), payload.get("count")
 
             stats = history.result(first, last, page, truncated, details,
-                                   fetch_page=fetch_page if source == "online" else None)
+                                   fetch_page=fetch_page if source == "online" else None,
+                                   total=expected, cache=cache, recheck=recheck)
+            if cache and stats["detailsComplete"]:
+                cache.finish(first, last)
             return self.envelope(dataSource=source, studyStats=stats)
+
+        def query(jar):
+            start, end = first, last
+            if source == "online":
+                self._ensure_session(jar)
+            enabled = source == "online" and self._owner is not None
+            context = study_cache(self.auth.paths.root, self._owner) if enabled else nullcontext()
+            with context as cache:
+                if resume:
+                    saved = cache.pending() if cache else None
+                    if not saved:
+                        raise InvalidArgumentError("当前账号没有可续传的查询")
+                    start, end = map(datetime.date.fromisoformat, saved)
+                if cache:
+                    cache.begin(start, end, refresh)
+                return read_range(jar, start, end, cache)
 
         return self._online(query)
 
