@@ -13,7 +13,7 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 from ..duration import Event
 from ..study_stats import Session, add_coverage, summarize
-from .seat_events import complete_session
+from .seat_events import complete_session, status_exclusion
 
 PORTAL = "https://webvpn.njfu.edu.cn/"
 MAX_DETAILS = 10
@@ -232,11 +232,9 @@ class SeatReader:
                 if number in seen:
                     raise PageProblem("重复预约或列表翻页未更新")
                 seen.add(number)
-                if "违约" in status:
-                    excluded["violation"] += 1
-                    continue
-                if status != "已结束":
-                    excluded["otherStatus"] += 1
+                reason = status_exclusion(status)
+                if reason:
+                    excluded[reason] += 1
                     continue
                 if not row.get_by_text(number, exact=True).count():
                     raise PageProblem("预约列表已变化")

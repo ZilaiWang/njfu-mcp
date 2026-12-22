@@ -674,7 +674,7 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "njfu_seat_status",
         "title": "个人学习时长统计",
-        "description": "查询本人在馆时长。online 按账号缓存，每次最多新读10条明细。必须展示 coverageSummary 的预约总数、已核验数、缺失数和覆盖率。仅按记录与估算分别报告，禁止把部分结果当作学期总时长。",
+        "description": "只读查询本人在馆时长。online 写入本机缓存，每次最多新读10条明细。重复调用会推进同步，禁止自动重试。必须展示 coverageSummary 的预约总数、已核验数、缺失数和覆盖率。按记录与估算分别报告，禁止把部分结果当作学期总时长。",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -687,7 +687,9 @@ TOOLS: list[dict[str, Any]] = [
             },
             "additionalProperties": False,
         },
-        "annotations": {"title": "个人学习时长统计", **READ_ONLY_ANNOTATIONS},
+        # 校方数据只读，但本地进度会变化。工具级提示须覆盖 online 模式的副作用。
+        "annotations": {"title": "个人学习时长统计", **READ_ONLY_ANNOTATIONS,
+                        "readOnlyHint": False, "idempotentHint": False},
     },
     {
         "name": "njfu_seat_rooms",

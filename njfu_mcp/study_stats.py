@@ -15,7 +15,7 @@ def add_coverage(result, *, total, seen, list_complete, verified_details=True):
     """总数以查询方提供的范围为准，未知总数不得用已读条数替代。"""
     skipped = result["excluded"]
     exempt = sum(skipped.get(k, 0) for k in ("cancelled", "violation", "unfinished"))
-    verified = sum(result[k]["sessions"] for k in ("recorded", "estimated")) if verified_details else 0
+    verified = result["verifiedReservations"] if verified_details else 0
     if total is not None and (total < seen or total < verified + exempt):
         total = None
     eligible = None if total is None else total - exempt
@@ -133,11 +133,14 @@ def summarize(sessions: Iterable[Session], first: date, last: date, *,
     high = datetime.combine(last + DAY, time.min)
     skipped = Counter(excluded or {})
     groups = {"recorded": [], "estimated": []}
-    selected = (s for s in sessions if s.spans[0][0] < high and s.spans[-1][1] > low)
-    for session in _without_overlap(selected, skipped, conflicts):
-        groups[session.basis].append(session)
+    # 明细核验按预约计数。日期裁剪只影响时长，整日暂离也可以是完整明细。
+    verified = 0
+    for session in _without_overlap(sessions, skipped, conflicts):
+        verified += 1
+        if session.spans[0][0] < high and session.spans[-1][1] > low:
+            groups[session.basis].append(session)
     return {
         "dateFrom": first.isoformat(), "dateTo": last.isoformat(), "timezone": "UTC+08:00",
-        "excluded": dict(skipped),
+        "excluded": dict(skipped), "verifiedReservations": verified if breaks_known else 0,
         **{key: _bucket(group, low, high, breaks_known) for key, group in groups.items()},
     }

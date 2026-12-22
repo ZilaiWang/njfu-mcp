@@ -2,11 +2,13 @@
 
 from email.message import Message
 from http.cookiejar import MozillaCookieJar
+from io import BytesIO
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
 from urllib.request import Request
+from urllib.error import HTTPError
 
 from njfu_mcp import webvpn as vpn
 from njfu_mcp.adapters import seat_webvpn as seat_vpn
@@ -14,7 +16,7 @@ from njfu_mcp.auth import UiaAuthManager
 from njfu_mcp.config import get_paths
 from njfu_mcp.adapters.libseat import LIBSEAT_ORIGIN, LibseatAdapter
 from njfu_mcp.errors import AuthExpiredError, MaintenanceError, NjfuError, SchemaChangedError
-from njfu_mcp.http_client import HttpResponse
+from njfu_mcp.http_client import HttpResponse, fetch_url
 
 
 def response(status=200, text="", location=""):
@@ -87,6 +89,26 @@ class WebVpnTests(unittest.TestCase):
     def test_valid_ticket_fast_path(self):
         self.assertEqual(self.resolve(SUCCESS), vpn.WEBVPN_ORIGIN + "/webvpn/example")
         self.assertEqual(self.calls, ["connect"])
+
+    def test_real_http_error_classification_with_portal_link(self):
+        # 不模拟 fetch_url 的返回值，保留公共层对 HTTPError 正文的实际处理。
+        url = vpn.WEBVPN_CONNECT_URL
+        for status, kind in [(401, None), (403, "access_denied"), (429, "rate_limited")]:
+            with self.subTest(status=status):
+                body = BytesIO(b'<a href="https://webvpn.njfu.edu.cn/">private-marker</a>')
+                opener = Mock()
+                opener.open.side_effect = HTTPError(url, status, "test", Message(), body)
+                with patch.object(seat_vpn, "build_opener", return_value=opener), \
+                        patch.object(seat_vpn, "fetch_url", fetch_url):
+                    if kind is None:
+                        self.assertIsNone(seat_vpn._connect(self.jar, url))
+                    else:
+                        with self.assertRaises(NjfuError) as caught:
+                            seat_vpn._connect(self.jar, url)
+                        self.assertEqual(caught.exception.kind, kind)
+                        self.assertFalse(caught.exception.retryable)
+                        self.assertNotIn("private-marker", str(caught.exception.to_dict()))
+                self.assertEqual(opener.open.call_count, 1)
 
     def test_online_200_revokes_ticket_then_recovers_before_reading_list(self):
         self.remove = True

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from contextlib import closing, contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 import hashlib
 import json
 import os
@@ -56,6 +56,10 @@ def study_cache(root: Path, owner: str):
                 first_day TEXT NOT NULL, last_day TEXT NOT NULL, updated INTEGER NOT NULL,
                 refresh_through INTEGER NOT NULL, PRIMARY KEY(first_day, last_day)
             );
+            CREATE TABLE IF NOT EXISTS refreshes (
+                first_day TEXT NOT NULL, last_day TEXT NOT NULL,
+                refresh_through INTEGER NOT NULL, PRIMARY KEY(first_day, last_day)
+            );
         """)
         yield StudyCache(db, owner)
 
@@ -64,7 +68,7 @@ class StudyCache:
     def __init__(self, db, owner):
         self.db = db
         self.owner = owner
-        self.refresh_through = 0
+        self.refreshes = []
 
     def key(self, number):
         return digest(self.owner, str(number))
@@ -84,14 +88,42 @@ class StudyCache:
                 ON CONFLICT(first_day,last_day) DO UPDATE SET
                     updated=excluded.updated, refresh_through=max(jobs.refresh_through,excluded.refresh_through)
             """, (*dates, time.time_ns(), cutoff))
-        self.refresh_through = self.db.execute(
-            "SELECT refresh_through FROM jobs WHERE first_day=? AND last_day=?", dates
-        ).fetchone()[0]
+        # 刷新起点在读列表前提交。旧版未完成的刷新也必须对其他查询范围生效。
+        ranges = self.db.execute("""
+            SELECT first_day,last_day,refresh_through FROM jobs WHERE refresh_through > 0
+            UNION ALL
+            SELECT first_day,last_day,refresh_through FROM refreshes
+        """)
+        self.refreshes = [
+            (datetime.fromisoformat(a), datetime.fromisoformat(b) + timedelta(days=1),
+             (a, b) == dates, cutoff)
+            for a, b, cutoff in ranges
+        ]
 
     def finish(self, first, last):
+        dates = first.isoformat(), last.isoformat()
         with self.db:
-            self.db.execute("DELETE FROM jobs WHERE first_day=? AND last_day=?",
-                            (first.isoformat(), last.isoformat()))
+            # 列表可能临时少行。任务完成后仍需保留失效界限，不能让旧行重新命中。
+            self.db.execute("""
+                INSERT INTO refreshes
+                SELECT first_day,last_day,refresh_through FROM jobs
+                WHERE first_day=? AND last_day=? AND refresh_through > 0
+                ON CONFLICT(first_day,last_day) DO UPDATE SET
+                    refresh_through=max(refreshes.refresh_through,excluded.refresh_through)
+            """, dates)
+            self.db.execute("DELETE FROM jobs WHERE first_day=? AND last_day=?", dates)
+            # 比现存最早有效明细还旧的界限，之后也不可能再命中。
+            self.db.execute("""
+                DELETE FROM refreshes WHERE NOT EXISTS (
+                    SELECT 1 FROM details WHERE state='ok' AND attempted <= refreshes.refresh_through
+                )
+            """)
+
+    def _stale(self, attempted, spans):
+        # 相同筛选范围还可能返回实际签到落在窗口外的记录。跨范围时按实际区间判断。
+        start, end = spans[0][0], spans[-1][1]
+        return any(attempted <= cutoff and (same_range or (start < high and end > low))
+                   for low, high, same_range, cutoff in self.refreshes)
 
     def discard(self, numbers):
         with self.db:
@@ -105,7 +137,7 @@ class StudyCache:
         if not row:
             return None, None
         previous, state, payload, checksum, attempted = row
-        if previous != version or attempted <= self.refresh_through:
+        if previous != version:
             self.discard([number])
             return None, None
         if state == "ok" and checksum == digest(key, version, payload):
@@ -117,6 +149,9 @@ class StudyCache:
                         and all(a < b and not a.tzinfo and not b.tzinfo for a, b in spans)
                         and all(a[1] < b[0] for a, b in zip(spans, spans[1:]))
                         and booking.matches(session)):
+                    if self._stale(attempted, spans):
+                        self.discard([number])
+                        return None, None
                     return session, None
             except (ValueError, TypeError, OverflowError):
                 pass

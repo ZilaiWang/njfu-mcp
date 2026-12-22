@@ -6,6 +6,20 @@ from ..duration import Event, RecordError, study_intervals
 from ..study_stats import Session
 
 
+def status_exclusion(status):
+    """只豁免明确状态，未知文案保留在覆盖率分母中。"""
+    status = status.strip()
+    if status == "已结束":
+        return None
+    if "违约" in status:
+        return "violation"
+    if status in {"已取消", "取消成功", "已撤销"}:
+        return "cancelled"
+    if status in {"未开始", "待生效", "已生效", "待签到", "已签到", "进行中", "使用中", "暂离", "暂离中"}:
+        return "unfinished"
+    return "otherStatus"
+
+
 def complete_session(events: Iterable[Event], *, total: int, floor: str = "", room: str = "") -> Session:
     """total 必须来自未筛选的明细总数，不能用本次收集到的行数代替。"""
     rows = list(events)

@@ -42,6 +42,19 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual(result["recorded"]["awayMinutes"], 30)
         self.assertNotIn("身份占位", str(result))
 
+    def test_browser_status_coverage(self):
+        # 第二页只改变状态，已取消的预约不再打开操作明细。
+        self.page.locator(".el-pagination .btn-next").first.evaluate(
+            """btn => btn.addEventListener('click', () => {
+                document.querySelector('#number').nextElementSibling.textContent = '已取消';
+            })""")
+        stats = self.reader.collect(*self.days)
+        self.assertEqual(stats["excluded"], {"cancelled": 1})
+        self.assertEqual(stats["detailsRead"], 1)
+        self.assertEqual(stats["coveragePercent"], 100)
+        self.assertEqual(stats["missingReservations"], 0)
+        self.assertTrue(stats["detailsComplete"])
+
     def test_limit_and_incomplete_dialog(self):
         result = self.reader.collect(*self.days, limit=1)
         self.assertTrue(result["truncated"])

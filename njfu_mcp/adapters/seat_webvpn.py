@@ -8,7 +8,8 @@ import re
 import urllib.parse
 
 from .. import webvpn as portal
-from ..errors import AuthExpiredError, MaintenanceError, NjfuError, RateLimitedError, SchemaChangedError
+from ..errors import (AuthExpiredError, IntranetRequiredError, MaintenanceError, NjfuError,
+                      RateLimitedError, SchemaChangedError)
 from ..http_client import LOGIN_TIMEOUT, build_opener, fetch_url, match_maintenance
 from ..study_sync import checkpoint
 
@@ -30,17 +31,16 @@ def _expired(status):
                             http_status=status, retryable=False, hint="完成统一认证后再主动查询。")
 
 
-def _check_service(res):
+def _check_service(status, text=""):
     # 维护和限流优先于登录提示。门户自身域名不应触发通用的校外访问拦截。
-    text = res.text if res.status == 200 else ""
-    if res.status == 429 or re.search(r"请求过于频繁|访问过于频繁|too many requests", text, re.I):
+    if status == 429 or re.search(r"请求过于频繁|访问过于频繁|too many requests", text, re.I):
         raise RateLimitedError("WebVPN 查询受限，请停止访问", system="webvpn", retryable=False,
-                               http_status=res.status, hint="请遵守学校访问限制，勿自动重试。")
-    if res.status == 403:
+                               http_status=status, hint="请遵守学校访问限制，勿自动重试。")
+    if status == 403:
         raise NjfuError("WebVPN 拒绝访问，请核对访问权限", kind="access_denied",
-                        system="webvpn", http_status=res.status)
-    if res.status >= 500 or match_maintenance(text):
-        raise MaintenanceError("WebVPN 正在维护或暂不可用", system="webvpn", http_status=res.status)
+                        system="webvpn", http_status=status)
+    if status >= 500 or match_maintenance(text):
+        raise MaintenanceError("WebVPN 正在维护或暂不可用", system="webvpn", http_status=status)
 
 
 def _login_page(text):
@@ -55,9 +55,17 @@ def _login_page(text):
 def _connect(jar, url):
     """只识别明确的失效信号。返回 None 表示需要本人会话，其他异常直接停止。"""
     checkpoint()
-    res = fetch_url(build_opener(jar, follow_redirects=False), url, timeout=LOGIN_TIMEOUT,
-                    system="webvpn", allow_redirect_codes=True, check_maintenance=False)
-    _check_service(res)
+    try:
+        res = fetch_url(build_opener(jar, follow_redirects=False), url, timeout=LOGIN_TIMEOUT,
+                        system="webvpn", allow_redirect_codes=True, check_maintenance=False)
+    except (IntranetRequiredError, MaintenanceError) as error:
+        # 公共层把含门户链接的错误页归为内网限制，把 429 归为维护。仅在此入口按状态码纠正。
+        if error.http_status == 401:
+            return None
+        if error.http_status in (403, 429):
+            _check_service(error.http_status)
+        raise
+    _check_service(res.status, res.text if res.status == 200 else "")
     if res.status == 401:
         return None
     if res.status == 200 and (not has_seat_ticket(jar) or _login_page(res.text)):

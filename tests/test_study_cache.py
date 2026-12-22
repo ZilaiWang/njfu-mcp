@@ -97,6 +97,67 @@ class CacheTests(unittest.TestCase):
                 self.assertNotIn(value.encode(), file.read_bytes())
                 self.assertNotIn(value, file.name)
 
+    def test_verified_outside_window_does_not_create_permanent_resume(self):
+        self.ids = [1]
+        for _ in range(2):
+            stats = self.run_query(dateFrom="2000-01-02")
+            self.assertEqual(stats["recorded"]["sessions"], 0)
+            self.assertEqual(stats["recorded"]["minutes"], 0)
+            self.assertEqual(stats["recorded"]["awayMinutes"], 0)
+            self.coverage(stats, 1, 1, 0, 100)
+            self.assertTrue(stats["detailsComplete"])
+            self.assertFalse(stats["resumeAvailable"])
+        self.assertEqual(self.log, [])
+
+    def test_verified_whole_day_away(self):
+        self.ids = [1]
+
+        def spanning(jar, path, *, params):
+            data = self.api(jar, path, params=params)
+            if path == OPERATIONS:
+                for event in data["data"][2:]:
+                    event["createTime"] = event["createTime"].replace("01-01", "01-03")
+            return data
+
+        with patch.object(self.adapter, "_api_json", side_effect=spanning):
+            stats = self.run_query(dateFrom="2000-01-02")
+        self.assertEqual(stats["recorded"]["minutes"], 0)
+        self.assertEqual(stats["recorded"]["awayMinutes"], 1440)
+        self.coverage(stats, 1, 1, 0, 100)
+        self.assertTrue(stats["detailsComplete"])
+
+    def test_refresh_disappeared_row_returns_after_finish(self):
+        self.run_query()
+        self.ids = [1, 2]
+        self.assertTrue(self.run_query(refresh=True)["detailsComplete"])
+        self.restart()
+        self.ids.append(3)
+        self.bad.add(3)
+        stats = self.run_query()
+        self.assertEqual(self.log, [3])
+        self.coverage(stats, 3, 2, 1, 66.67)
+        self.assertEqual(stats["cacheHits"], 2)
+        self.assertFalse(stats["detailsComplete"])
+
+    def test_refresh_interrupted_before_list_then_different_range(self):
+        self.run_query()
+        with patch.object(self.adapter, "_api_json", side_effect=AuthExpiredError("中断")):
+            with self.assertRaises(AuthExpiredError):
+                self.run_query(refresh=True)
+        self.restart()
+        self.assertEqual(self.run_query(dateTo="2000-01-01")["cacheHits"], 0)
+        self.assertEqual(self.log, [1, 2, 3])
+        self.assertEqual(self.run_query(resume=True)["cacheHits"], 3)
+        self.assertFalse(self.log)
+
+    def test_refresh_preserves_unrelated_days(self):
+        self.run_query()
+        self.ids = []
+        self.run_query(dateFrom="2000-01-02", refresh=True)
+        self.ids = [1, 2, 3]
+        self.assertEqual(self.run_query()["cacheHits"], 3)
+        self.assertFalse(self.log)
+
     def test_failure_persists_checkpoint_and_resume(self):
         self.stop = 2
         with self.assertRaises(AuthExpiredError):

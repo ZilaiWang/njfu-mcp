@@ -3,7 +3,7 @@
 from datetime import date, datetime, timedelta
 import unittest
 
-from njfu_mcp.adapters.seat_events import complete_session
+from njfu_mcp.adapters.seat_events import complete_session, status_exclusion
 from njfu_mcp.duration import Event, RecordError
 from njfu_mcp.study_stats import summarize
 
@@ -18,6 +18,14 @@ class OperationTests(unittest.TestCase):
             event(0, "已签到"), event(10, "暂离"), event(25, "返回"),
             event(35, "暂离"), event(40, "返回"), event(60, "已结束", "手机端"),
         ]
+
+    def test_browser_exemptions_without_playwright(self):
+        cases = {"已取消": "cancelled", "违约": "violation", "未开始": "unfinished",
+                 "进行中": "unfinished", "已签到": "unfinished", " 已结束 ": None,
+                 "状态未知": "otherStatus", "取消申请中": "otherStatus"}
+        for label, expected in cases.items():
+            with self.subTest(label=label):
+                self.assertEqual(status_exclusion(label), expected)
 
     def test_out_of_order_multiple_breaks(self):
         session = complete_session(self.rows[::-1], total=6)

@@ -122,6 +122,20 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(self.query(resume=True, batches=2)["missingReservations"], 93)
         self.assertEqual(self.details, list(range(11, 31)))
 
+    def test_identical_calls_advance_cache_and_annotations_disclose_it(self):
+        self.count = 25
+        first = self.service.call("njfu_seat_status", TERM)["studyStats"]
+        second = self.service.call("njfu_seat_status", TERM)["studyStats"]
+        self.assertEqual((first["verifiedReservations"], second["verifiedReservations"]), (10, 20))
+        self.assertEqual(self.details, list(range(1, 21)))
+        result = NjfuMcpServer(service=self.service).handle_message({"method": "tools/list", "id": 1})
+        hints = {t["name"]: t["annotations"] for t in result["result"]["tools"]}
+        for key in ("readOnlyHint", "idempotentHint"):
+            with self.subTest(key=key):
+                self.assertTrue(hints["njfu_seat_rooms"][key])
+                self.assertFalse(hints["njfu_seat_status"][key])
+        self.assertFalse(hints["njfu_seat_status"]["destructiveHint"])
+
     def test_no_retry_and_explicit_resume(self):
         self.count = 25
         self.limit = 12

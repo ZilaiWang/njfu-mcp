@@ -132,8 +132,9 @@ class TestMcpServerStdio(unittest.TestCase):
                 self.assertEqual(t["inputSchema"]["additionalProperties"], False, t["name"])
                 self.assertIsInstance(t["annotations"]["readOnlyHint"], bool, t["name"])
 
-            # 除认证与请假/借阅/预约写操作外其余必须全部为只读
+            # 除认证、校方写操作和会推进本地缓存的学习统计外，其余必须全部为只读。
             non_ro = {
+                "njfu_seat_status",
                 "njfu_login_begin",
                 "njfu_login_verify",
                 "njfu_refresh_login",
