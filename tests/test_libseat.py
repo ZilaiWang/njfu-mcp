@@ -23,7 +23,7 @@ class SeatTests(unittest.TestCase):
         self.adapter.authenticated = lambda fn: fn(None)
         self.service = CampusService(libseat=self.adapter)
         self.get = self.adapter._api_json = Mock()
-        delay = patch("njfu_mcp.adapters.libseat.time.sleep")
+        delay = patch("njfu_mcp.study_sync.time.sleep")
         delay.start()
         self.addCleanup(delay.stop)
 

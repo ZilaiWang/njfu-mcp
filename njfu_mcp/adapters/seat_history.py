@@ -10,12 +10,15 @@ from typing import Optional
 
 from ..duration import Event, RecordError
 from ..study_cache import digest
+from ..study_sync import checkpoint
 from ..study_stats import Session, add_coverage, summarize
 from .seat_events import complete_session
 
 BEIJING = timezone(timedelta(hours=8))
 FINISHED = 128 | 8192 | 16384
 MAX_DETAILS = 10
+# 真实调用仅一批。只有离线合成测试替换此常量，不提供客户端或环境变量开关。
+MAX_BATCHES = 1
 MAX_OPERATION_PAGES = 5
 # 仅包含与本人页面逐项核对过的编码。kind 是动作，consoleKind 是操作端。
 ACTIONS = {1: "预约成功", 2: "已生效", 4: "已签到", 8: "暂离", 16: "返回", 32: "已结束"}
@@ -218,7 +221,23 @@ class History:
             return (not first_group, attempted or 0)
 
         pending.sort(key=priority)
-        for number, booking, attempt in pending[:MAX_DETAILS]:
+        automatic = MAX_BATCHES > 1
+        stop_reason = ""
+        batches = 0
+        if automatic and fetch_page is not None:
+            if cache is None or truncated or total != len(self.records):
+                stop_reason = "unconfirmedScope"
+            elif any(k not in {"cancelled", "violation", "unfinished"} for k in reasons):
+                stop_reason = "invalidList"
+        # 一次列表快照形成有限队列。异常只能由用户在另一次调用中主动复核。
+        limit = min(len(pending), MAX_BATCHES * MAX_DETAILS)
+        for number, booking, attempt in pending[:limit]:
+            if stop_reason:
+                break
+            if opened % MAX_DETAILS == 0:
+                batches += 1
+                checkpoint(f"第 {batches} 批，缓存命中 {hits}，本次待查 {limit - opened} 条",
+                           delay=5 if batches > 1 else 0)
             opened += 1
             retried += int(attempt is not None)
             if cache:
@@ -227,12 +246,19 @@ class History:
             if cache:
                 cache.save(number, booking.version, value)
             if isinstance(value, Session):
+                if automatic and any(value.spans[0][0] < old.spans[-1][1]
+                                     and old.spans[0][0] < value.spans[-1][1]
+                                     for _, old in verified.values()):
+                    stop_reason = "overlap"
                 verified[number] = (booking.version, value)
             else:
                 reasons[value] += 1
+                if automatic:
+                    stop_reason = value
+            checkpoint(f"第 {batches} 批，已处理 {opened}/{limit} 条待查预约")
         if len(pending) > opened:
             truncated = True
-            reasons["detailLimit"] += len(pending) - opened
+            reasons["notAttempted" if stop_reason else "detailLimit"] += len(pending) - opened
 
         sessions.extend(session for _, session in verified.values())
         conflicts = set()
@@ -245,8 +271,10 @@ class History:
 
         note = "仅按列表估算，未扣暂离。使用 online 可读取本人操作明细。"
         if fetch_page is not None:
-            result.update(detailsRead=opened, cacheEnabled=cache is not None,
+            result.update(detailsRead=opened, batchesRead=batches, cacheEnabled=cache is not None,
                           cacheHits=hits, rechecked=retried)
+            if stop_reason:
+                result["stopReason"] = stop_reason
             note = "按本人操作记录扣除成对暂离，系统结束单列估算。缺失、异常或超限明细不计时，见 excluded。"
             if cache is None:
                 note += "未确认当前账号，未读取或写入缓存。"
@@ -259,7 +287,9 @@ class History:
         if fetch_page is not None:
             result["resumeAvailable"] = bool(cache and not result["detailsComplete"])
             if result["resumeAvailable"]:
-                if not result["listComplete"]:
+                if stop_reason:
+                    result["note"] += "同步因异常停止，请先核对记录和查询范围。"
+                elif not result["listComplete"]:
                     result["note"] += "列表总数或范围未核实，请缩小日期范围。"
                 else:
                     result["note"] += "可由本人再次调用 resume 续查。"

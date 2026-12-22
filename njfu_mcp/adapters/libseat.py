@@ -12,20 +12,19 @@ from pathlib import Path
 import re
 import sqlite3
 from threading import Lock
-import time
 from typing import Any, Optional
 import urllib.parse
 import urllib.request
 
 from ..study_cache import account_key, study_cache
+from ..study_sync import checkpoint
 from ..study_db import local_details, local_stats
 from .seat_history import BEIJING, History
 from ..auth import EHALL_SERVICE, UiaAuthManager
-from ..errors import AuthExpiredError, InvalidArgumentError, NjfuError, SchemaChangedError
+from ..errors import AuthExpiredError, InvalidArgumentError, NjfuError, RateLimitedError, SchemaChangedError
 from ..http_client import HTTP_TIMEOUT, LOGIN_TIMEOUT, build_opener, fetch_url
 from ..webvpn import (
     WEBVPN_ORIGIN,
-    ensure_webvpn_session,
     has_webvpn_ticket,
     resolve_webvpn_base,
     rewrite_url_to_webvpn,
@@ -85,34 +84,49 @@ class LibseatAdapter(CampusAdapter):
         except NjfuError as error:
             # 通用 HTTP 层可能携带响应正文，不转交给模型。
             error.detail = None
+            if error.http_status == 429 or error.kind == "rate_limited":
+                raise _limited() from None
+            if error.kind == "auth_expired":
+                error.retryable = False
+                error.hint = "请本人重新登录，确认后再主动续查。"
             if error.kind == "network_error":
                 error.message = "图书馆查询网络连接失败"
+                error.retryable = False
+                error.hint = "请检查网络，恢复后再主动续查。"
             raise
         except Exception:
             raise SchemaChangedError("座位查询失败，请检查登录状态或页面变化", system="libseat") from None
 
-    def _ensure_session(self, jar: http.cookiejar.CookieJar, *, force: bool = False) -> str:
-        if force:
-            self._vpn_base = ""
-            self._token = ""
+    def _ensure_session(self, jar: http.cookiejar.CookieJar) -> str:
+        checkpoint()
+        if self._vpn_base and not has_webvpn_ticket(jar):
+            raise AuthExpiredError("WebVPN 会话已失效，请重新登录", system="libseat")
+        if not self._vpn_base:
+            self._vpn_base = resolve_webvpn_base(self.auth, jar, LIBSEAT_ORIGIN, retry_login=False)
 
-        if not self._vpn_base or not has_webvpn_ticket(jar):
-            self._vpn_base = resolve_webvpn_base(self.auth, jar, LIBSEAT_ORIGIN)
-
-        op = build_opener(jar, follow_redirects=True)
-        if not force and self._token:
+        if self._token or self._owner is not None:
             return self._vpn_base
 
         # 检查是否已有有效 libseat 会话
+        checkpoint()
+        op = build_opener(jar, follow_redirects=True)
         r_check = fetch_url(op, f"{self._vpn_base}{LIBSEAT_API_PREFIX}/auth/userInfo", timeout=HTTP_TIMEOUT, system="libseat", check_maintenance=False)
+        _check_status(r_check.status)
         try:
             j_check = json.loads(r_check.text)
         except json.JSONDecodeError:
-            j_check = {}
-        if isinstance(j_check, dict) and j_check.get("code") == 0 and isinstance(j_check.get("data"), dict):
+            raise AuthExpiredError("无法确认座位会话，已停止查询", system="libseat") from None
+        if not isinstance(j_check, dict):
+            raise SchemaChangedError("座位会话检查返回异常，已停止查询", system="libseat")
+        if j_check.get("code") == 0 and isinstance(j_check.get("data"), dict):
             self._accept_user(j_check["data"])
             return self._vpn_base
+        if j_check.get("code") not in (300, "300"):
+            _check_status(j_check.get("code"))
+            raise SchemaChangedError("座位会话检查返回异常，已停止查询", system="libseat")
 
+        # 首次进入座位系统时可能还没有子系统会话。只在列表查询前完成一次单点登录。
+        checkpoint()
         # 经 WebVPN 走 auth/address -> authcenter -> CAS -> doAuth -> auth/token
         addr_q = urllib.parse.urlencode(
             {
@@ -129,11 +143,14 @@ class LibseatAdapter(CampusAdapter):
             system="libseat",
             check_maintenance=False,
         )
+        _check_status(r_addr.status)
         try:
             d_addr = json.loads(r_addr.text)
         except json.JSONDecodeError as e:
             raise AuthExpiredError("图书馆座位系统未返回认证跳转地址", system="libseat") from e
         login_url = d_addr.get("data") if isinstance(d_addr, dict) else None
+        if isinstance(d_addr, dict):
+            _check_status(d_addr.get("code"))
         if not isinstance(login_url, str) or not login_url:
             raise SchemaChangedError("图书馆座位认证入口返回异常", system="libseat")
 
@@ -141,7 +158,9 @@ class LibseatAdapter(CampusAdapter):
         op_nr = build_opener(jar, follow_redirects=False)
         last_res = None
         for _ in range(10):
+            checkpoint()
             r = fetch_url(op_nr, cur, timeout=LOGIN_TIMEOUT, system="libseat", allow_redirect_codes=True, check_maintenance=False)
+            _check_status(r.status)
             loc = htmllib.unescape(r.headers.get("location") or "")
             if r.status not in (301, 302, 303, 307, 308) or not loc:
                 last_res = r
@@ -162,13 +181,19 @@ class LibseatAdapter(CampusAdapter):
             raise SchemaChangedError("图书馆座位认证页未返回 uniToken 回调", system="libseat")
 
         tok_url = rewrite_url_to_webvpn(m_tok.group(0), LIBSEAT_HOST, self._vpn_base)
-        fetch_url(op, tok_url, timeout=LOGIN_TIMEOUT, system="libseat", check_maintenance=False)
+        checkpoint()
+        callback = fetch_url(op, tok_url, timeout=LOGIN_TIMEOUT, system="libseat", check_maintenance=False)
+        _check_status(callback.status)
 
+        checkpoint()
         r_me = fetch_url(op, f"{self._vpn_base}{LIBSEAT_API_PREFIX}/auth/userInfo", timeout=HTTP_TIMEOUT, system="libseat", check_maintenance=False)
+        _check_status(r_me.status)
         try:
             j_me = json.loads(r_me.text)
         except json.JSONDecodeError as e:
             raise SchemaChangedError("图书馆座位用户信息未返回 JSON", system="libseat") from e
+        if isinstance(j_me, dict):
+            _check_status(j_me.get("code"))
         if not isinstance(j_me, dict) or j_me.get("code") != 0 or not isinstance(j_me.get("data"), dict):
             raise AuthExpiredError("图书馆座位登录后仍未获得有效会话", system="libseat")
         self._accept_user(j_me["data"])
@@ -183,48 +208,42 @@ class LibseatAdapter(CampusAdapter):
     ) -> dict[str, Any]:
         if subpath not in ("/seatMenu", "/reserve/resvInfo", OPERATIONS):
             raise InvalidArgumentError("仅支持余座和本人历史统计查询")
-        for attempt in range(2):
-            vpn_base = self._ensure_session(jar, force=(attempt > 0))
-            url = f"{vpn_base}{LIBSEAT_API_PREFIX}{subpath}"
-            if params:
-                q = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None and v != ""})
-                if q:
-                    url = f"{url}?{q}"
+        vpn_base = self._ensure_session(jar)
+        url = f"{vpn_base}{LIBSEAT_API_PREFIX}{subpath}"
+        if params:
+            q = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None and v != ""})
+            if q:
+                url = f"{url}?{q}"
 
-            headers = {
-                "Accept": "application/json, text/plain, */*",
-                "lan": "1",
-                "Referer": f"{vpn_base}/",
-                "Origin": WEBVPN_ORIGIN,
-            }
-            if self._token:
-                headers["token"] = self._token
+        headers = {
+            "Accept": "application/json, text/plain, */*",
+            "lan": "1",
+            "Referer": f"{vpn_base}/",
+            "Origin": WEBVPN_ORIGIN,
+        }
+        if self._token:
+            headers["token"] = self._token
 
-            req = urllib.request.Request(url, headers=headers, method="GET")
-            op = build_opener(jar, follow_redirects=False)
-            res = fetch_url(op, req, timeout=HTTP_TIMEOUT, system="libseat", check_maintenance=False,
-                            allow_redirect_codes=True)
+        req = urllib.request.Request(url, headers=headers, method="GET")
+        op = build_opener(jar, follow_redirects=False)
+        checkpoint()
+        res = fetch_url(op, req, timeout=HTTP_TIMEOUT, system="libseat", check_maintenance=False,
+                        allow_redirect_codes=True)
 
-            if res.status in (301, 302, 303, 307, 308, 401, 403):
-                if attempt == 0:
-                    ensure_webvpn_session(self.auth, jar, force=True)
-                    continue
-                raise AuthExpiredError("WebVPN 会话失效", system="libseat")
-
-            try:
-                payload = json.loads(res.text)
-            except json.JSONDecodeError as e:
-                raise SchemaChangedError(f"图书馆座位接口 {subpath} 未返回合法 JSON", system="libseat") from e
-
-            if isinstance(payload, dict) and payload.get("code") == 300:
-                if attempt == 0:
-                    continue
-                raise AuthExpiredError("图书馆座位登录态已失效", system="libseat")
-            if not isinstance(payload, dict):
-                raise SchemaChangedError("座位服务返回格式异常", system="libseat")
-            return payload
-
-        raise AuthExpiredError("图书馆座位接口鉴权失败", system="libseat")
+        # 读列表或操作明细期间，不续期、不重发被拒绝的请求。
+        _check_status(res.status)
+        if res.status in (301, 302, 303, 307, 308):
+            raise AuthExpiredError("座位会话发生跳转，已停止查询", system="libseat")
+        if res.status != 200:
+            raise SchemaChangedError("座位服务响应异常", system="libseat", http_status=res.status)
+        try:
+            payload = json.loads(res.text)
+        except json.JSONDecodeError:
+            raise SchemaChangedError("座位服务未返回合法 JSON", system="libseat") from None
+        if not isinstance(payload, dict):
+            raise SchemaChangedError("座位服务返回格式异常", system="libseat")
+        _check_status(payload.get("code"))
+        return payload
 
     def get_status(self, *, date_from="", date_to="", source="", refresh=False, resume=False, recheck=False):
         if refresh and (resume or recheck):
@@ -279,12 +298,12 @@ class LibseatAdapter(CampusAdapter):
             page_size, max_pages = 50, 10
             expected = None
             for page in range(1, max_pages + 1):
-                if page > 1:
-                    time.sleep(1)
+                checkpoint(f"核对预约列表第 {page} 页", delay=1 if page > 1 else 0)
                 response = self._api_json(jar, "/reserve/resvInfo", params={
                     "beginDate": first.isoformat(), "endDate": last.isoformat(),
                     "page": page, "pageNum": page_size, "orderKey": "gmt_create", "orderModel": "desc",
                 })
+                checkpoint()
                 rows = _items(response)
                 if cache and any(isinstance(row, dict) and account_key(row.get("appAccNo")) != self._owner
                                  for row in rows):
@@ -304,11 +323,12 @@ class LibseatAdapter(CampusAdapter):
 
             def fetch_page(number, index):
                 # 只从同次本人列表取编号。明细分页里 pageNum 为页码，和列表含义不同。
-                time.sleep(1)
+                checkpoint(delay=1)
                 payload = self._api_json(jar, OPERATIONS, params={
                     "resvId": number, "pageNum": index, "pageSize": 10,
                     "orderKey": "createTime", "orderModel": "desc",
                 })
+                checkpoint()
                 return _items(payload), payload.get("count")
 
             stats = history.result(first, last, page, truncated, details,
@@ -316,6 +336,7 @@ class LibseatAdapter(CampusAdapter):
                                    total=expected, cache=cache, recheck=recheck)
             if cache and stats["detailsComplete"]:
                 cache.finish(first, last)
+            checkpoint(stats["coverageSummary"])
             return self.envelope(dataSource=source, studyStats=stats)
 
         def query(jar):
@@ -361,6 +382,18 @@ class LibseatAdapter(CampusAdapter):
             )
 
         return self._online(query)
+
+
+def _limited():
+    return RateLimitedError("座位查询受限，已停止同步", retryable=False, system="libseat",
+                            hint="请遵守学校访问限制，勿自动重试。")
+
+
+def _check_status(code):
+    if code in (429, "429"):
+        raise _limited()
+    if code in (300, 401, 403, "300", "401", "403"):
+        raise AuthExpiredError("座位会话失效或访问被拒绝，已停止查询", system="libseat")
 
 
 def _items(payload):

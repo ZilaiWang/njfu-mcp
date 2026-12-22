@@ -63,13 +63,14 @@ def resolve_webvpn_base(
     auth: UiaAuthManager,
     jar: http.cookiejar.CookieJar,
     target_origin: str,
+    *, retry_login: bool = True,
 ) -> str:
     """向 WebVPN 请求目标校内源站的代理前缀（https://webvpn.njfu.edu.cn:443/webvpn/...）。"""
     clean_origin = target_origin.rstrip("/") + "/"
     scheme = urllib.parse.urlsplit(clean_origin).scheme or "https"
     connect_url = f"{WEBVPN_CONNECT_URL}?target={urllib.parse.quote(scheme, safe='')}&id={urllib.parse.quote(clean_origin, safe='')}"
 
-    for attempt in range(2):
+    for attempt in range(2 if retry_login else 1):
         ensure_webvpn_session(auth, jar, force=(attempt > 0))
         op_nr = build_opener(jar, follow_redirects=False)
         res = fetch_url(

@@ -27,7 +27,7 @@ class CacheTests(unittest.TestCase):
         self.stop = None
         self.log = []
         self.changed = {}
-        self.pause = patch("njfu_mcp.adapters.libseat.time.sleep")
+        self.pause = patch("njfu_mcp.study_sync.time.sleep")
         self.sleep = self.pause.start()
         self.addCleanup(self.pause.stop)
         self.restart()

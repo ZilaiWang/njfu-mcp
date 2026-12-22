@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import signal
 import sys
+from threading import Event, Lock, Thread
 from typing import Any, IO, Optional
 
 from . import SERVER_NAME, SERVER_TITLE, __version__
@@ -14,6 +15,7 @@ from .auth import UiaAuthManager
 from .config import ConfigPaths
 from .errors import NjfuError, redact_secrets
 from .service import CampusService, TOOL_BY_NAME, TOOLS
+from .study_sync import study_request
 
 SUPPORTED_PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
 
@@ -143,10 +145,39 @@ class NjfuMcpServer:
 
     def serve_stdio(self, stdin: IO[str] = sys.stdin, stdout: IO[str] = sys.stdout) -> int:
         stop = False
+        worker = None
+        active_id = None
+        cancel = Event()
+        output = Lock()
+
+        def send(payload):
+            with output:
+                return self._write_json(stdout, payload)
+
+        def run_study(request, cancelled):
+            # 只有输入循环与统计线程并行。所有学校查询仍在同一线程串行执行。
+            meta = request["params"].get("_meta")
+            token = meta.get("progressToken") if isinstance(meta, dict) else None
+            step = 0
+
+            def progress(message):
+                nonlocal step
+                if type(token) not in (int, float, str):
+                    return
+                step += 1
+                if not send({"jsonrpc": "2.0", "method": "notifications/progress",
+                             "params": {"progressToken": token, "progress": step, "message": message}}):
+                    cancelled.set()
+
+            with study_request(cancelled, progress):
+                response = self.handle_message(request)
+            if response is not None and not cancelled.is_set():
+                send(response)
 
         def _on_signal(_signum: int, _frame: Any) -> None:
             nonlocal stop
             stop = True
+            cancel.set()
 
         for sig in (signal.SIGINT, signal.SIGTERM):
             try:
@@ -163,13 +194,33 @@ class NjfuMcpServer:
             try:
                 msg = json.loads(raw)
             except json.JSONDecodeError:
-                if not self._write_json(
-                    stdout, {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}
-                ):
-                    return 0
+                if not send({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}):
+                    break
                 continue
+            if isinstance(msg, dict):
+                params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+                if msg.get("method") == "notifications/cancelled":
+                    if params.get("requestId") == active_id:
+                        cancel.set()
+                    continue
+                if msg.get("method") == "tools/call":
+                    if worker and worker.is_alive():
+                        send({"jsonrpc": "2.0", "id": msg.get("id"),
+                              "error": {"code": -32000, "message": "学习统计正在运行，请等待或取消本次统计"}})
+                        continue
+                    args = params.get("arguments") or {}
+                    if (params.get("name") == "njfu_seat_status" and msg.get("id") is not None
+                            and isinstance(args, dict) and args.get("source") not in ("browser", "local")):
+                        active_id = msg["id"]
+                        cancel = Event()
+                        worker = Thread(target=run_study, args=(msg, cancel))
+                        worker.start()
+                        continue
             resp = self.handle_message(msg)
             if resp is not None:
-                if not self._write_json(stdout, resp):
-                    return 0
+                if not send(resp):
+                    break
+        if worker:
+            cancel.set()
+            worker.join()
         return 0
