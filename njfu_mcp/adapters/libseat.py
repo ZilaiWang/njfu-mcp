@@ -25,12 +25,11 @@ from ..errors import AuthExpiredError, InvalidArgumentError, NjfuError, RateLimi
 from ..http_client import HTTP_TIMEOUT, LOGIN_TIMEOUT, build_opener, fetch_url
 from ..webvpn import (
     WEBVPN_ORIGIN,
-    has_webvpn_ticket,
-    resolve_webvpn_base,
     rewrite_url_to_webvpn,
     unwrap_uia_cas_redirect,
 )
 from .base import CampusAdapter
+from .seat_webvpn import has_seat_ticket, resolve_seat_base
 
 LIBSEAT_HOST = "libseat.njfu.edu.cn"
 LIBSEAT_ORIGIN = f"https://{LIBSEAT_HOST}"
@@ -99,10 +98,11 @@ class LibseatAdapter(CampusAdapter):
 
     def _ensure_session(self, jar: http.cookiejar.CookieJar) -> str:
         checkpoint()
-        if self._vpn_base and not has_webvpn_ticket(jar):
+        if self._vpn_base and not has_seat_ticket(jar):
             raise AuthExpiredError("WebVPN 会话已失效，请重新登录", system="libseat")
         if not self._vpn_base:
-            self._vpn_base = resolve_webvpn_base(self.auth, jar, LIBSEAT_ORIGIN, retry_login=False)
+            # 只在首次连接门户时允许一次正常换票，不重放列表或操作明细。
+            self._vpn_base = resolve_seat_base(self.auth, jar, LIBSEAT_ORIGIN)
 
         if self._token or self._owner is not None:
             return self._vpn_base
