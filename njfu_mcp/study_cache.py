@@ -119,11 +119,18 @@ class StudyCache:
                 )
             """)
 
-    def _stale(self, attempted, spans):
-        # 相同筛选范围还可能返回实际签到落在窗口外的记录。跨范围时按实际区间判断。
+    def _stale(self, attempted, spans, planned_start):
+        # 列表按预约日返回的记录可能次日才签到。版本匹配后可直接使用当前列表的
+        # 预约开始时间，即使刷新时该行暂缺，跨范围重查也不会漏掉它。
         start, end = spans[0][0], spans[-1][1]
-        return any(attempted <= cutoff and (same_range or (start < high and end > low))
-                   for low, high, same_range, cutoff in self.refreshes)
+        for low, high, same_range, cutoff in self.refreshes:
+            if attempted > cutoff:
+                continue
+            if same_range or (planned_start is not None and low <= planned_start < high):
+                return True
+            if start < high and end > low:
+                return True
+        return False
 
     def discard(self, numbers):
         with self.db:
@@ -149,7 +156,7 @@ class StudyCache:
                         and all(a < b and not a.tzinfo and not b.tzinfo for a, b in spans)
                         and all(a[1] < b[0] for a, b in zip(spans, spans[1:]))
                         and booking.matches(session)):
-                    if self._stale(attempted, spans):
+                    if self._stale(attempted, spans, booking.planned_start):
                         self.discard([number])
                         return None, None
                     return session, None

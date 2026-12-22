@@ -32,6 +32,7 @@ class Booking:
     floor: str
     room: str
     version: str
+    planned_start: Optional[datetime] = None
 
     def estimate(self):
         if not self.start:
@@ -45,7 +46,7 @@ class Booking:
                 and (not self.end or self.end.replace(second=0, microsecond=0) == session.spans[-1][1]))
 
 
-def _time(value) -> Optional[datetime]:
+def _time(value, *, allow_date=False) -> Optional[datetime]:
     if not value or isinstance(value, bool):
         return None
     try:
@@ -56,6 +57,8 @@ def _time(value) -> Optional[datetime]:
             stamp = number / 1000 if number > 10_000_000_000 else number
             return datetime.fromtimestamp(stamp, BEIJING).replace(tzinfo=None)
         text = str(value).strip().replace("/", "-").replace("Z", "+00:00")
+        if allow_date and len(text) == 10:
+            return datetime.fromisoformat(text)
         if len(text) < 16 or text[10] not in " T" or text[13] != ":":
             return None
         parsed = datetime.fromisoformat(text)
@@ -102,7 +105,9 @@ def _parse(row):
     # 版本同时包含列表修改时间和关键字段，解析规则变动时升级常量。
     version = digest("seat-v1", status, str(start), str(end), floor, room,
                      row.get("gmtModified"), row.get("resvBeginTime"), row.get("resvEndTime"))
-    return Booking(start, end, floor, room, version)
+    # 预约开始时间已经参与版本摘要。仅用它确定刷新归属，不能替代实际签到时间。
+    planned_start = _time(row.get("resvBeginTime"), allow_date=True)
+    return Booking(start, end, floor, room, version, planned_start)
 
 
 def _operation(item, number):
