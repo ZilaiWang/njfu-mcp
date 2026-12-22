@@ -1,4 +1,4 @@
-# `njfu-mcp` 全部 36 个工具参数速查
+# `njfu-mcp` 全部 38 个工具参数速查
 
 标 `*` 表示必填参数；所有日期格式为 `YYYY-MM-DD`，日期时间格式为 `YYYY-MM-DD HH:MM`，学年学期格式为 `YYYY-YYYY-[1|2|3]`（例如 `2026-2027-1`）。
 
@@ -77,3 +77,12 @@
 | `njfu_bus_schedules` | `mode(regular\|friday_free)`, `date(str)`, `direction(新庄到白马\|白马到新庄)` | 双向可约发车时间；`mode=friday_free` 同时返回周五免费班车全部座位号 |
 | `njfu_bus_records` | `scope(all\|regular\|friday_free\|todo\|start\|handle\|cc)`, `page(int)`, `limit(int)`, `instanceId(str)` | 预约记录与流程待办/我发起/我处理/抄送；传 `instanceId` 查审批流日志 |
 | `njfu_bus_action` | `action*(book_regular\|book_friday_free\|cancel)`, `date(str)`, `direction(新庄到白马\|白马到新庄)`, `departureTime(str)`, `phone(str)`, `seatNo(str)`, `reason(str)`, `feedback(str)`, `recordId(str)`, `mode(regular\|friday_free)`, `dryRun(bool=true)` | 常规预约、周五免费预约（含选座与审批流）或取消预约；默认 `dryRun=true` |
+
+## 9. 图书馆座位只读查询（2 个）
+
+| 工具 | 可选参数 | 返回内容 |
+| :--- | :--- | :--- |
+| `njfu_seat_rooms` | `floor`、`roomName` 按名称包含匹配 | 当前总数、余座，按楼层和阅览区分组 |
+| `njfu_seat_status` | `dateFrom`、`dateTo` 为 YYYY-MM-DD，含两端，默认截至今天的 90 天。`source` 可选 local、online 或 browser | `recorded` 按记录计算，`estimated` 估算，`excluded` 列出未计入原因 |
+
+配置本地数据库时默认 local，否则 online。browser 仅本机 STDIO 显式开启和本人确认后可用。不同来源不能加总。在线列表缺少暂离明细，不能称为净时长。若 `truncated` 为真，请明确说明只覆盖部分记录，建议缩小日期范围。转述统计即可，无需索取账号、凭据或数据库文件。

@@ -14,6 +14,7 @@ from .adapters.ehall import EhallAdapter
 from .adapters.icard import IcardAdapter
 from .adapters.jwxt import CLASSROOM_SLOTS, JwxtAdapter, validate_safe_jwxt_path
 from .adapters.library import LibraryAdapter
+from .adapters.libseat import LibseatAdapter
 from .adapters.zhxg import ZhxgAdapter
 from .auth import EHALL_SERVICE, JWXT_SERVICE, UiaAuthManager, ZHXG_SERVICE
 from .config import ConfigPaths, get_paths, inspect_local_status
@@ -670,6 +671,35 @@ TOOLS: list[dict[str, Any]] = [
         },
         "annotations": {"title": "白马班车预约 / 周五免费预约 / 取消", **WRITE_ACT_ANNOTATIONS},
     },
+    {
+        "name": "njfu_seat_status",
+        "title": "个人学习时长统计",
+        "description": "查询本人在馆时长。按记录与估算分开报告，在线列表无法扣暂离。本机明细需先同步并配置。不得把缺失数据解释为未到馆。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "dateFrom": {"type": "string", "pattern": DATE_RE, "description": "起始日，默认含结束日在内的90天。"},
+                "dateTo": {"type": "string", "pattern": DATE_RE, "description": "结束日，默认北京时间今天。"},
+                "source": {"type": "string", "enum": ["online", "local", "browser"], "description": "已配置本机库默认 local，否则 online。browser 需本机开启并由本人确认，用网页操作明细扣除暂离。"},
+            },
+            "additionalProperties": False,
+        },
+        "annotations": {"title": "个人学习时长统计", **READ_ONLY_ANNOTATIONS},
+    },
+    {
+        "name": "njfu_seat_rooms",
+        "title": "图书馆余座查询",
+        "description": "按楼层、阅览区汇总当前余座及总座位数，仅支持查询数量。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "floor": {"type": "string", "maxLength": 32, "description": "楼层名称包含的文字，如二层。"},
+                "roomName": {"type": "string", "maxLength": 40, "description": "区域名称包含的文字，如A区。"},
+            },
+            "additionalProperties": False,
+        },
+        "annotations": {"title": "图书馆余座查询", **READ_ONLY_ANNOTATIONS},
+    },
 ]
 
 TOOL_BY_NAME: dict[str, dict[str, Any]] = {t["name"]: t for t in TOOLS}
@@ -786,6 +816,7 @@ class CampusService:
         icard: Optional[IcardAdapter] = None,
         badminton: Optional[BadmintonAdapter] = None,
         bus: Optional[BusAdapter] = None,
+        libseat: Optional[LibseatAdapter] = None,
     ) -> None:
         self.paths = paths or get_paths()
         self.auth = auth or UiaAuthManager(self.paths)
@@ -796,6 +827,7 @@ class CampusService:
         self.icard = icard or IcardAdapter(self.auth)
         self.badminton = badminton or BadmintonAdapter(self.auth)
         self.bus = bus or BusAdapter(self.auth)
+        self.libseat = libseat or LibseatAdapter(self.auth)
         self._dispatch: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
             "njfu_status": self._tool_status,
             "njfu_login_begin": self._tool_login_begin,
@@ -833,6 +865,8 @@ class CampusService:
             "njfu_bus_schedules": self._tool_bus_schedules,
             "njfu_bus_records": self._tool_bus_records,
             "njfu_bus_action": self._tool_bus_action,
+            "njfu_seat_rooms": self._tool_seat_rooms,
+            "njfu_seat_status": self._tool_seat_status,
         }
 
     def list_tools(self) -> list[dict[str, Any]]:
@@ -1131,4 +1165,14 @@ class CampusService:
             record_id=args.get("recordId") or "",
             mode=args.get("mode") or "regular",
             dry_run=True if args.get("dryRun") is None else bool(args.get("dryRun")),
+        )
+
+    def _tool_seat_rooms(self, args: dict[str, Any]) -> dict[str, Any]:
+        return self.libseat.get_rooms(floor=args.get("floor") or "", room_name=args.get("roomName") or "")
+
+    def _tool_seat_status(self, args: dict[str, Any]) -> dict[str, Any]:
+        return self.libseat.get_status(
+            date_from=args.get("dateFrom") or "",
+            date_to=args.get("dateTo") or "",
+            source=args.get("source") or "",
         )

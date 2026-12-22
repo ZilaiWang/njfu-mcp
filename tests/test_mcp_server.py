@@ -50,6 +50,8 @@ EXPECTED_TOOLS = sorted(
         "njfu_bus_schedules",
         "njfu_bus_records",
         "njfu_bus_action",
+        "njfu_seat_rooms",
+        "njfu_seat_status",
     ]
 )
 

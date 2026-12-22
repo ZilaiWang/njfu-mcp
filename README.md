@@ -2,7 +2,7 @@
 
 # 南京林业大学 MCP (`njfu-mcp`)
 
-**让任意 AI 助手直接接入南京林业大学校园服务：查课表成绩、看一卡通账单、办智慧学工请假销假、借还续借图书、约羽毛球场与白马班车。**
+**让任意 AI 助手直接接入南京林业大学校园服务：查课表成绩、看一卡通账单、办智慧学工请假销假、借还续借图书、查图书馆余座与学习时长、约羽毛球场与白马班车。**
 
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-2E8B57)](#快速安装与接入)
@@ -10,7 +10,7 @@
 [![Docker Ready](https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker&logoColor=white)](Dockerfile)
 [![License: MIT](https://img.shields.io/badge/License-MIT-F59E0B)](LICENSE)
 
-[功能一览](#-能做什么) · [使用示例（请假全流程）](#-使用示例以请假全流程为例) · [快速安装（MCP + Skill）](#-快速安装与接入) · [全部 36 个工具](#-全部工具列表共-36-个) · [安全机制](#-安全与可靠性)
+[功能一览](#-能做什么) · [使用示例（请假全流程）](#-使用示例以请假全流程为例) · [快速安装（MCP + Skill）](#-快速安装与接入) · [全部 38 个工具](#-全部工具列表共-38-个) · [安全机制](#-安全与可靠性)
 
 </div>
 
@@ -18,7 +18,7 @@
 
 ## ✨ 能做什么
 
-`njfu-mcp` 基于 Python 标准库实现，覆盖南京林业大学 **7 大常用校园系统**（共 **36 个标准 MCP 工具**），一次统一身份认证即可全自动复用会话：
+`njfu-mcp` 基于 Python 标准库实现，覆盖南京林业大学 **8 大常用校园系统**（共 **38 个标准 MCP 工具**），常规查询复用统一认证会话。可选的网页操作明细需要在独立 Edge 中本人登录。
 
 | 模块 | 支持的能力 |
 | :--- | :--- |
@@ -27,6 +27,7 @@
 | **💳 一卡通管理** | 电子账户实时余额、卡片状态（挂失/冻结/自动圈存）、每笔消费/充值/退款流水明细（商户/位置/时间/余额）、区间收支统计 |
 | **📢 融合门户通知** | 自动识别所属学院的「通知公告」、南林要闻及全校各部门站点栏目资讯 |
 | **📚 图书借阅系统** | 读者证与各分馆借阅规则、欠费/违章/催还通知、当前在借与历史借阅、馆藏书目实时在架检索、单本复本分布、**在线续借**与取消预约 |
+| **图书馆座位** | 只读查询楼层与区域余座、个人学习时长。见[统计口径与接入](STUDY.md) |
 | **🏸 淮安羽毛球预约** | 配额/剩余取消次数/爽约状态/规则、开放日期与场地实时空场网格、**预约/取消**、候补队列与通知已读 |
 | **🚌 白马班车预约** | 常规/周五免费班车双向（新庄↔白马）发车时刻与 46 座位查询、个人预约与流程待办/审批日志、**预约与取消** |
 
@@ -155,7 +156,7 @@ njfu-mcp --http --host 127.0.0.1 --port 8765 --token "<强随机密钥>"
 
 ### 第二步：安装配套 Skill（必装）
 
-[`skills/njfu-mcp/`](skills/njfu-mcp/SKILL.md) 是本项目的**必装配套组件**，内含模糊意图触发、口语时间自动补全、自然语言确认流程以及全部 36 个工具参数速查（[`references/tools.md`](skills/njfu-mcp/references/tools.md)）。
+[`skills/njfu-mcp/`](skills/njfu-mcp/SKILL.md) 是本项目的**必装配套组件**，内含模糊意图触发、口语时间自动补全、自然语言确认流程以及全部 38 个工具参数速查（[`references/tools.md`](skills/njfu-mcp/references/tools.md)）。
 
 运行一行命令自动安装，或直接将仓库中的 `skills/njfu-mcp/` 文件夹导入客户端的 Skills 目录：
 
@@ -187,7 +188,7 @@ npx skills add ZilaiWang/njfu-mcp
 
 ---
 
-## 🧰 全部工具列表（共 36 个）
+## 🧰 全部工具列表（共 38 个）
 
 <details open>
 <summary><b>诊断与认证（4 个）</b></summary>
@@ -256,6 +257,16 @@ npx skills add ZilaiWang/njfu-mcp
 | `njfu_lib_search` | 馆藏书目检索（含实时在架可借册数与仅看在架筛选）、热门借阅榜与新书通报 |
 | `njfu_lib_book_detail` | 查看单本图书书目详情及全校实体复本实时馆藏位置与应还日期 |
 | `njfu_lib_action` | 在线续借在借图书（单本或全部）与取消预约/委托（默认 `dryRun=true`） |
+
+</details>
+
+<details>
+<summary><b>图书馆座位只读查询（2 个）</b></summary>
+
+| 工具名 | 说明 |
+| :--- | :--- |
+| `njfu_seat_rooms` | 按楼层、区域汇总当前余座 |
+| `njfu_seat_status` | 个人学习统计。网页或本地明细可扣暂离，在线列表单独估算。见[统计口径与接入](STUDY.md) |
 
 </details>
 

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh">
+<meta charset="utf-8">
+<title>离线合成用例，不代表学校页面源码</title>
+<p>个人预约</p>
+<input placeholder="开始日期"><input placeholder="结束日期">
+<button onclick="document.querySelector('#number').textContent='demo1';document.querySelector('.btn-next').disabled=false">搜索</button>
+<button onclick="missing=true">测试缺页</button>
+<div class="el-table">
+  <table><thead><tr><th>预约编号</th><th>状态</th><th>预约时间</th><th>操作</th></tr></thead></table>
+  <table><tbody><tr><td id="number">demo1</td><td>已结束</td><td>合成时段</td>
+    <td><button aria-controls="dropdown-menu-123" onclick="document.querySelector('#dropdown-menu-123').hidden=false">更多功能</button></td>
+  </tr></tbody></table>
+</div>
+<div class="el-pagination"><span class="el-pagination__total">共 2 条</span>
+  <button class="btn-next" onclick="document.querySelector('#number').textContent='demo2';this.disabled=true">下一页</button>
+</div>
+<button onclick="throw Error('不应访问无关按钮')">操作记录</button>
+<div class="el-dropdown-menu" id="dropdown-menu-999"><button>操作记录</button></div>
+<div hidden class="el-dropdown-menu" id="dropdown-menu-123">
+  <button onclick="this.parentElement.hidden=true;fill(false);document.querySelector('dialog').showModal()">操作记录</button>
+</div>
+<dialog aria-label="操作记录">
+  <table><thead><tr><th>学工号/姓名</th><th>操作类型</th><th>操作时间</th><th>操作端</th><th>所属区域</th><th>座位名</th><th>所属楼层</th></tr></thead>
+    <tbody id="events"></tbody></table>
+  <div class="el-pagination"><span class="el-pagination__total" id="count"></span>
+    <button class="btn-next" id="next" onclick="fill(true)">下一页</button>
+  </div>
+  <button onclick="document.querySelector('dialog').close()">关 闭</button>
+</dialog>
+<script>
+let missing=false;
+function fill(second) {
+  const day=document.querySelector('#number').textContent.slice(-1);
+  const rows=second ? [['09:10','闸机','暂离'],['09:00','闸机','已签到']]
+                    : [['10:00','手机端','已结束'],['09:25','闸机','返回']];
+  document.querySelector('#events').innerHTML=rows.map(([clock,source,action]) =>
+    '<tr><td>身份占位</td><td>'+action+'</td><td>2000-01-0'+day+' '+clock+'</td><td>'+source+'</td><td>测试区</td><td>007</td><td>测试楼层</td></tr>'
+  ).join('');
+  document.querySelector('#count').textContent=missing?'共 5 条':'共 4 条';
+  document.querySelector('#next').disabled=second;
+}
+</script>
+</html>

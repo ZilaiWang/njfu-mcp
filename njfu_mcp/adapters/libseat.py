@@ -1,0 +1,308 @@
+"""图书馆余座与个人学习统计。座位业务请求仅允许两个固定的查询路径。"""
+
+from __future__ import annotations
+
+import datetime
+import html as htmllib
+import http.cookiejar
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+from threading import Lock
+import time
+from typing import Any, Optional
+import urllib.parse
+import urllib.request
+
+from ..study_db import local_stats
+from .seat_history import BEIJING, History
+from ..auth import EHALL_SERVICE, UiaAuthManager
+from ..errors import AuthExpiredError, InvalidArgumentError, NjfuError, SchemaChangedError
+from ..http_client import HTTP_TIMEOUT, LOGIN_TIMEOUT, build_opener, fetch_url
+from ..webvpn import (
+    WEBVPN_ORIGIN,
+    ensure_webvpn_session,
+    has_webvpn_ticket,
+    resolve_webvpn_base,
+    rewrite_url_to_webvpn,
+    unwrap_uia_cas_redirect,
+)
+from .base import CampusAdapter
+
+LIBSEAT_HOST = "libseat.njfu.edu.cn"
+LIBSEAT_ORIGIN = f"https://{LIBSEAT_HOST}"
+LIBSEAT_API_PREFIX = "/ic-web"
+
+
+class LibseatAdapter(CampusAdapter):
+    """个人学习统计及余座查询。"""
+
+    system_id = "libseat"
+    origin = LIBSEAT_ORIGIN
+    domain = ""
+    service_url = EHALL_SERVICE
+    requires_intranet = False
+
+    def __init__(self, auth: UiaAuthManager) -> None:
+        super().__init__(auth, origin=LIBSEAT_ORIGIN, service_url=EHALL_SERVICE)
+        self._vpn_base: str = ""
+        self._token: str = ""
+        self._query_lock = Lock()
+        self.browser_mode = ""
+
+    def _online(self, query):
+        # 同一次翻页可复用认证结果，不跨查询或并发请求保留座位令牌。
+        def run(jar):
+            with self._query_lock:
+                try:
+                    return query(jar)
+                finally:
+                    self._token = self._vpn_base = ""
+
+        try:
+            return self.authenticated(run)
+        except NjfuError as error:
+            # 通用 HTTP 层可能携带响应正文，不转交给模型。
+            error.detail = None
+            if error.kind == "network_error":
+                error.message = "图书馆查询网络连接失败"
+            raise
+        except Exception:
+            raise SchemaChangedError("座位查询失败，请检查登录状态或页面变化", system="libseat") from None
+
+    def _ensure_session(self, jar: http.cookiejar.CookieJar, *, force: bool = False) -> str:
+        if force:
+            self._vpn_base = ""
+            self._token = ""
+
+        if not self._vpn_base or not has_webvpn_ticket(jar):
+            self._vpn_base = resolve_webvpn_base(self.auth, jar, LIBSEAT_ORIGIN)
+
+        op = build_opener(jar, follow_redirects=True)
+        if not force and self._token:
+            return self._vpn_base
+
+        # 检查是否已有有效 libseat 会话
+        r_check = fetch_url(op, f"{self._vpn_base}{LIBSEAT_API_PREFIX}/auth/userInfo", timeout=HTTP_TIMEOUT, system="libseat", check_maintenance=False)
+        try:
+            j_check = json.loads(r_check.text)
+        except json.JSONDecodeError:
+            j_check = {}
+        if isinstance(j_check, dict) and j_check.get("code") == 0 and isinstance(j_check.get("data"), dict):
+            self._token = str(j_check["data"].get("token") or "")
+            return self._vpn_base
+
+        # 经 WebVPN 走 auth/address -> authcenter -> CAS -> doAuth -> auth/token
+        addr_q = urllib.parse.urlencode(
+            {
+                "finalAddress": LIBSEAT_ORIGIN,
+                "errPageUrl": f"{LIBSEAT_ORIGIN}/#/error",
+                "manager": "false",
+                "consoleType": "16",
+            }
+        )
+        r_addr = fetch_url(
+            op,
+            f"{self._vpn_base}{LIBSEAT_API_PREFIX}/auth/address?{addr_q}",
+            timeout=LOGIN_TIMEOUT,
+            system="libseat",
+            check_maintenance=False,
+        )
+        try:
+            d_addr = json.loads(r_addr.text)
+        except json.JSONDecodeError as e:
+            raise AuthExpiredError("图书馆座位系统未返回认证跳转地址", system="libseat") from e
+        login_url = d_addr.get("data") if isinstance(d_addr, dict) else None
+        if not isinstance(login_url, str) or not login_url:
+            raise SchemaChangedError("图书馆座位认证入口返回异常", system="libseat")
+
+        cur = rewrite_url_to_webvpn(login_url, LIBSEAT_HOST, self._vpn_base)
+        op_nr = build_opener(jar, follow_redirects=False)
+        last_res = None
+        for _ in range(10):
+            r = fetch_url(op_nr, cur, timeout=LOGIN_TIMEOUT, system="libseat", allow_redirect_codes=True, check_maintenance=False)
+            loc = htmllib.unescape(r.headers.get("location") or "")
+            if r.status not in (301, 302, 303, 307, 308) or not loc:
+                last_res = r
+                break
+            nxt = urllib.parse.urljoin(cur, loc)
+            nxt = unwrap_uia_cas_redirect(nxt, self.auth.login_url)
+            if "uia.njfu.edu.cn/authserver/login" in nxt and "service=" not in nxt:
+                raise AuthExpiredError("统一认证会话已过期，需重新登录", system="libseat")
+            cur = rewrite_url_to_webvpn(nxt, LIBSEAT_HOST, self._vpn_base)
+
+        if last_res is None:
+            raise AuthExpiredError("图书馆座位认证跳转次数超限", system="libseat")
+
+        m_tok = re.search(r"https?://libseat\.njfu\.edu\.cn/ic-web/+auth/token\?[^'\"\s<>]+", last_res.text)
+        if not m_tok:
+            if "uia.njfu.edu.cn/authserver/login" in last_res.url or 'id="fm1"' in last_res.text:
+                raise AuthExpiredError("统一认证 TGC 已过期，需续期", system="libseat")
+            raise SchemaChangedError("图书馆座位认证页未返回 uniToken 回调", system="libseat")
+
+        tok_url = rewrite_url_to_webvpn(m_tok.group(0), LIBSEAT_HOST, self._vpn_base)
+        fetch_url(op, tok_url, timeout=LOGIN_TIMEOUT, system="libseat", check_maintenance=False)
+
+        r_me = fetch_url(op, f"{self._vpn_base}{LIBSEAT_API_PREFIX}/auth/userInfo", timeout=HTTP_TIMEOUT, system="libseat", check_maintenance=False)
+        try:
+            j_me = json.loads(r_me.text)
+        except json.JSONDecodeError as e:
+            raise SchemaChangedError("图书馆座位用户信息未返回 JSON", system="libseat") from e
+        if not isinstance(j_me, dict) or j_me.get("code") != 0 or not isinstance(j_me.get("data"), dict):
+            raise AuthExpiredError("图书馆座位登录后仍未获得有效会话", system="libseat")
+        self._token = str(j_me["data"].get("token") or "")
+        return self._vpn_base
+
+    def _api_json(
+        self,
+        jar: http.cookiejar.CookieJar,
+        subpath: str,
+        *,
+        params: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        if subpath not in ("/seatMenu", "/reserve/resvInfo"):
+            raise InvalidArgumentError("仅支持余座和本人历史统计查询")
+        for attempt in range(2):
+            vpn_base = self._ensure_session(jar, force=(attempt > 0))
+            url = f"{vpn_base}{LIBSEAT_API_PREFIX}{subpath}"
+            if params:
+                q = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None and v != ""})
+                if q:
+                    url = f"{url}?{q}"
+
+            headers = {
+                "Accept": "application/json, text/plain, */*",
+                "lan": "1",
+                "Referer": f"{vpn_base}/",
+                "Origin": WEBVPN_ORIGIN,
+            }
+            if self._token:
+                headers["token"] = self._token
+
+            req = urllib.request.Request(url, headers=headers, method="GET")
+            op = build_opener(jar, follow_redirects=False)
+            res = fetch_url(op, req, timeout=HTTP_TIMEOUT, system="libseat", check_maintenance=False,
+                            allow_redirect_codes=True)
+
+            if res.status in (301, 302, 303, 307, 308, 401, 403):
+                if attempt == 0:
+                    ensure_webvpn_session(self.auth, jar, force=True)
+                    continue
+                raise AuthExpiredError("WebVPN 会话失效", system="libseat")
+
+            try:
+                payload = json.loads(res.text)
+            except json.JSONDecodeError as e:
+                raise SchemaChangedError(f"图书馆座位接口 {subpath} 未返回合法 JSON", system="libseat") from e
+
+            if isinstance(payload, dict) and payload.get("code") == 300:
+                if attempt == 0:
+                    continue
+                raise AuthExpiredError("图书馆座位登录态已失效", system="libseat")
+            if not isinstance(payload, dict):
+                raise SchemaChangedError("座位服务返回格式异常", system="libseat")
+            return payload
+
+        raise AuthExpiredError("图书馆座位接口鉴权失败", system="libseat")
+
+    def get_status(self, *, date_from="", date_to="", source=""):
+        try:
+            last = datetime.date.fromisoformat(date_to) if date_to else datetime.datetime.now(BEIJING).date()
+            first = datetime.date.fromisoformat(date_from) if date_from else last - datetime.timedelta(days=89)
+            if first > last or last == datetime.date.max:
+                raise ValueError
+        except (ValueError, OverflowError):
+            raise InvalidArgumentError("请检查起止日期及其先后顺序") from None
+
+        path_setting = os.environ.get("NJFU_STUDY_DB", "")
+        if not source:
+            source = "local" if path_setting else "online"
+        if source == "local":
+            path = Path(path_setting)
+            if not path.is_absolute():
+                raise InvalidArgumentError("本地统计需由部署者设置 NJFU_STUDY_DB 绝对路径")
+            try:
+                stats = local_stats(path, first, last)
+            except (sqlite3.Error, ValueError, OSError, RuntimeError):
+                raise InvalidArgumentError("无法只读查询，请核对本地学习数据库及版本") from None
+            return self.envelope(dataSource="local", studyStats=stats)
+        if source == "browser":
+            if not self.browser_mode:
+                raise InvalidArgumentError("请在本机 STDIO 启动时指定 --study-browser campus 或 webvpn")
+            try:
+                from .seat_browser import browser_stats, PageProblem
+            except ImportError:
+                raise InvalidArgumentError("请安装 njfu-mcp 的 browser 可选依赖") from None
+            try:
+                stats = browser_stats(first, last, self.browser_mode)
+            except PageProblem as error:
+                raise InvalidArgumentError(str(error)) from None
+            except Exception:
+                raise SchemaChangedError("请核对本机 Edge、Tk、校园网与登录状态", system="libseat") from None
+            return self.envelope(dataSource="browser", studyStats=stats)
+        if source != "online":
+            raise InvalidArgumentError("不支持的数据来源")
+
+        def query(jar):
+            history = History()
+            page_size, max_pages = 50, 10
+            for page in range(1, max_pages + 1):
+                if page > 1:
+                    time.sleep(1)
+                response = self._api_json(jar, "/reserve/resvInfo", params={
+                    "beginDate": first.isoformat(), "endDate": last.isoformat(),
+                    "page": page, "pageNum": page_size, "orderKey": "gmt_create", "orderModel": "desc",
+                })
+                rows = _items(response)
+                added = history.extend(rows)
+                truncated = len(rows) >= page_size
+                if not truncated or not added:
+                    break
+            return self.envelope(dataSource="online", studyStats=history.result(first, last, page, truncated))
+
+        return self._online(query)
+
+    def get_rooms(self, *, floor="", room_name=""):
+        def query(jar):
+            floors = []
+            for item in _items(self._api_json(jar, "/seatMenu")):
+                level = _counts(item, "floorName")
+                if floor.strip() not in level["floorName"]:
+                    continue
+                children = item.get("children") or []
+                if not isinstance(children, list):
+                    raise SchemaChangedError("阅览区列表格式异常", system="libseat")
+                rooms = [_counts(room, "roomName") for room in children]
+                if room_name.strip():
+                    rooms = [r for r in rooms if room_name.strip() in r["roomName"]]
+                    if not rooms:
+                        continue
+                    for field in ("totalCount", "remainCount"):
+                        level[field] = sum(room[field] for room in rooms)
+                floors.append({**level, "rooms": rooms})
+            return self.envelope(
+                floors=floors, floorCount=len(floors),
+                totalSeats=sum(f["totalCount"] for f in floors),
+                remainSeats=sum(f["remainCount"] for f in floors),
+            )
+
+        return self._online(query)
+
+
+def _items(payload):
+    if not isinstance(payload, dict) or payload.get("code") != 0 or not isinstance(payload.get("data"), list):
+        raise SchemaChangedError("座位查询未返回有效列表，请检查登录状态和服务响应", system="libseat")
+    return payload["data"]
+
+
+def _counts(item, label):
+    try:
+        total, remain = int(item["totalCount"]), int(item["remainCount"])
+        name = item["name"]
+        if not isinstance(name, str) or not name.strip() or not 0 <= remain <= total:
+            raise ValueError
+        return {label: name.strip(), "totalCount": total, "remainCount": remain}
+    except (KeyError, ValueError, TypeError, OverflowError):
+        raise SchemaChangedError("楼层或区域余座数据异常", system="libseat") from None

@@ -24,6 +24,9 @@ classifiers = [
 ]
 dependencies = []
 
+[project.optional-dependencies]
+browser = ["playwright>=1.51,<2"]
+
 [project.urls]
 Homepage = "https://github.com/ZilaiWang/njfu-mcp"
 Repository = "https://github.com/ZilaiWang/njfu-mcp"

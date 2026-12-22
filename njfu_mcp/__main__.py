@@ -97,7 +97,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--status", action="store_true", help="离线检查凭据权限与熔断状态")
     ap.add_argument("--probe", action="store_true", help="无登录态检测公开入口连通性")
     ap.add_argument("--discover", action="store_true", help="全量只读接口连通验证（登录失败即止）")
+    ap.add_argument("--study-browser", choices=("campus", "webvpn"), help="仅本机 STDIO 允许本人确认后打开 Edge 查询学习明细")
     args = ap.parse_args(argv)
+    if args.http and args.study_browser:
+        ap.error("--study-browser 仅支持本机 STDIO")
 
     svc = CampusService()
     if args.http:
@@ -128,6 +131,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.discover:
         return _run_discover(svc)
 
+    if args.study_browser:
+        svc.libseat.browser_mode = args.study_browser
     try:
         return NjfuMcpServer(service=svc).serve_stdio()
     except KeyboardInterrupt:
