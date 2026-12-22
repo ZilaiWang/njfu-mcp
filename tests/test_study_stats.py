@@ -1,5 +1,6 @@
 """使用合成时间线和边界，验证统计与只读查询。"""
 
+import hashlib
 import sqlite3
 import tempfile
 import unittest
@@ -50,6 +51,55 @@ class StudyTests(unittest.TestCase):
         self.path = Path(folder.name) / "测试 #1.sqlite3"
         self.db = open_database(self.path)
         self.addCleanup(self.db.close)
+
+    def matched(self, rows):
+        service = CampusService()
+        with patch.dict("os.environ", {"NJFU_STUDY_DB": str(self.path)}), \
+                patch.object(service.libseat, "authenticated", side_effect=lambda query: query(None)), \
+                patch.object(service.libseat, "_api_json", return_value={"code": 0, "data": rows}) as api:
+            result = service.call("njfu_seat_status", {
+                "source": "matched", "dateFrom": DAY.isoformat(), "dateTo": DAY.isoformat()
+            })
+        self.assertEqual(api.call_count, 1)
+        self.assertEqual(api.call_args.args[1], "/reserve/resvInfo")
+        self.assertEqual(result["dataSource"], "matched")
+        return result["studyStats"]
+
+    def test_matching_requires_number_and_both_boundaries(self):
+        key = hashlib.sha256(b"synthetic").hexdigest()
+        save_booking(self.db, key, [
+            event("01 09:00", "已签到"), event("01 09:10", "暂离"),
+            event("01 09:25", "返回"), event("01 10:00", "已结束", "手机端"),
+        ], "browser")
+        row = dict(resvId="synthetic", resvStatus=128 | 64,
+                   resvMemberInfoList=[{"signTime": "2000-01-01 09:00:26"}],
+                   resvEndRealTime="2000-01-01 10:00:19")
+        before = self.path.read_bytes()
+        stats = self.matched([row, row, dict(row, resvId="other")])
+        self.assertEqual(stats["recorded"]["minutes"], 45)
+        self.assertEqual(stats["recorded"]["awayMinutes"], 15)
+        self.assertEqual(stats["estimated"]["minutes"], 0)
+        self.assertEqual(stats["duplicates"], 1)
+        self.assertEqual(stats["excluded"], {"missingDetails": 1})
+        self.assertNotIn(key, str(stats))
+        self.assertNotIn("synthetic", str(stats))
+        for change in ({"signTime": "2000-01-01 09:02"}, {"resvEndRealTime": "2000-01-01 10:01"}):
+            result = self.matched([{**row, **change}])
+            self.assertEqual(result["excluded"], {"changedBoundaries": 1})
+            self.assertEqual(result["recorded"]["sessions"], 0)
+        self.assertEqual(before, self.path.read_bytes())
+
+    def test_matched_missing_or_broken_details_never_use_list_duration(self):
+        key = hashlib.sha256(b"synthetic").hexdigest()
+        save_booking(self.db, key, [event("01 09:00", "已签到"), event("01 10:00", "已结束")], "browser")
+        with self.db:
+            self.db.execute("DELETE FROM events")
+        row = dict(resvId="synthetic", resvStatus=128, signTime="2000-01-01 09:00",
+                   resvEndRealTime="2000-01-01 10:00")
+        stats = self.matched([row, dict(row, resvId="b", resvStatus=512)])
+        self.assertEqual(stats["excluded"], {"invalidEvents": 1, "violation": 1})
+        self.assertEqual(stats["estimated"]["sessions"], 0)
+        self.assertEqual(stats["recorded"]["sessions"], 0)
 
     def test_net_and_system_end_are_separate(self):
         save_booking(self.db, "test1", [

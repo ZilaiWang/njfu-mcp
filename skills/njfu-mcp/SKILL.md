@@ -33,7 +33,7 @@ description: "校园生活与学习助手（南京林业大学/南林）。只�
 | 借了什么书、什么时候还、欠费、找书、书在哪个书库 | `njfu_lib_profile` / `njfu_lib_loans` / `njfu_lib_search` → `njfu_lib_book_detail` | 搜书拿到 `recordId` 后查 `njfu_lib_book_detail` 看分馆位置与索书号 |
 | **图书续借 / 取消预约** | `njfu_lib_loans` → `njfu_lib_action` | 整理好要续借的书单，用户确认后再执行 |
 | 图书馆还剩多少座位 | `njfu_seat_rooms` | 只汇报楼层、区域及余座，无法操作座位 |
-| 本人在馆时长、学习天数 | `njfu_seat_status` | 分开报告按记录计算与估算。需要扣暂离时可用已配置的本地库或经本人确认的 browser。在线列表未扣暂离，结果截断或数据缺失时说明原因，不把缺失解释为未到馆 |
+| 本人在馆时长、学习天数 | `njfu_seat_status` | 分开报告按记录计算与估算。查询最新净时长用 online 自动读本人操作明细，list 只估算未扣暂离时长。仅本人要求时用 browser。结果截断或明细缺失要说明原因，不能把缺失解释为未到馆 |
 | 羽毛球空场、配额、**约场 / 取消 / 候补** | `njfu_badminton_status` + `njfu_badminton_grid` → `njfu_badminton_action` | 先查空场和规则，用户确认时段后再提交 |
 | 白马班车时间、周五免费班车座位、**约车 / 取消** | `njfu_bus_schedules` / `njfu_bus_records` → `njfu_bus_action` | 先查可约班次/座位，用户确认后再提交 |
 | 登录、短信验证码、状态排查 | `njfu_status` / `njfu_login_begin` / `njfu_login_verify` / `njfu_refresh_login` | 排障先调 `njfu_status` |

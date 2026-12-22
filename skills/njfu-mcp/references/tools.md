@@ -83,6 +83,6 @@
 | 工具 | 可选参数 | 返回内容 |
 | :--- | :--- | :--- |
 | `njfu_seat_rooms` | `floor`、`roomName` 按名称包含匹配 | 当前总数、余座，按楼层和阅览区分组 |
-| `njfu_seat_status` | `dateFrom`、`dateTo` 为 YYYY-MM-DD，含两端，默认截至今天的 90 天。`source` 可选 local、online 或 browser | `recorded` 按记录计算，`estimated` 估算，`excluded` 列出未计入原因 |
+| `njfu_seat_status` | `dateFrom`、`dateTo` 为 YYYY-MM-DD，含两端，默认截至今天的 90 天。`source` 可选 online、list、local、matched 或 browser | `recorded` 按记录计算，`estimated` 估算，`excluded` 列出未计入原因 |
 
-配置本地数据库时默认 local，否则 online。browser 仅本机 STDIO 显式开启和本人确认后可用。不同来源不能加总。在线列表缺少暂离明细，不能称为净时长。若 `truncated` 为真，请明确说明只覆盖部分记录，建议缩小日期范围。转述统计即可，无需索取账号、凭据或数据库文件。
+配置本地数据库时默认 local，否则 online。matched 用本人在线列表核对本地明细，不能获取尚未同步的暂离。browser 仅本机 STDIO 显式开启和本人确认后可用。不同来源不能加总。online 复用已有 MCP 会话，逐条核对本人操作明细，扣除成对暂离。list 只估算未扣暂离的时间。若 `truncated` 为真或 `detailsComplete` 为假，说明结果仅覆盖部分记录，结合 `excluded` 说明原因。每次在线最多 10 条已结束预约，超限时建议缩小日期范围。转述统计即可，无需索取账号、凭据或数据库文件。

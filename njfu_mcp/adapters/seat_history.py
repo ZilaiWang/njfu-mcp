@@ -1,15 +1,43 @@
-"""将个人列表转换为估算区间。只保留去重与统计所需的字段。"""
+"""本人预约列表去重，并将已结束预约与操作明细核对。"""
 
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+import hashlib
 from typing import Optional
 
+from ..duration import Event, RecordError
 from ..study_stats import Session, summarize
+from .seat_events import complete_session
 
 BEIJING = timezone(timedelta(hours=8))
 FINISHED = 128 | 8192 | 16384
+MAX_DETAILS = 10
+MAX_OPERATION_PAGES = 5
+# 仅包含与本人页面逐项核对过的编码。kind 是动作，consoleKind 是操作端。
+ACTIONS = {1: "预约成功", 2: "已生效", 4: "已签到", 8: "暂离", 16: "返回", 32: "已结束"}
+SOURCES = {1: "系统", 4: "手机端", 8: "闸机"}
+
+
+@dataclass(frozen=True)
+class Booking:
+    start: Optional[datetime]
+    end: Optional[datetime]
+    floor: str
+    room: str
+
+    def estimate(self):
+        if not self.start:
+            return "missingCheckIn"
+        if not self.end:
+            return "missingActualEnd"
+        return Session(((self.start, self.end),), "estimated", self.floor, self.room)
+
+    def matches(self, session):
+        return ((not self.start or self.start.replace(second=0, microsecond=0) == session.spans[0][0])
+                and (not self.end or self.end.replace(second=0, microsecond=0) == session.spans[-1][1]))
 
 
 def _time(value) -> Optional[datetime]:
@@ -44,7 +72,7 @@ def _parse(row):
         return "cancelled"
     if status & 512:
         return "violation"
-    # 已结束记录仍可能带有使用中位。只有终态位和实际结束时刻齐全才估算。
+    # 已结束记录仍可能带有使用中位。列表时间缺失时只允许从完整操作明细恢复。
     if not status & FINISHED:
         return "unfinished"
     members = row.get("resvMemberInfoList") or []
@@ -55,12 +83,8 @@ def _parse(row):
         row.get("signTime"), member.get("signTime"), row.get("resvCheckInTime"),
         row.get("checkInTime"), row.get("signInTime"),
     )) if dt is not None), None)
-    if start is None:
-        return "missingCheckIn"
     end = _time(row.get("resvEndRealTime"))
-    if end is None:
-        return "missingActualEnd"
-    if end <= start:
+    if start and end and end <= start:
         return "invalidInterval"
     devices = row.get("resvDevInfoList")
     first = devices[0] if isinstance(devices, list) and devices and isinstance(devices[0], dict) else {}
@@ -69,7 +93,59 @@ def _parse(row):
         value = first.get(key) or row.get(key)
         return value.strip()[:40] if isinstance(value, str) else ""
 
-    return Session(((start, end),), "estimated", label("labName"), label("roomName"))
+    return Booking(start, end, label("labName"), label("roomName"))
+
+
+def _operation(item, number):
+    if not isinstance(item, dict) or str(item.get("resvId")) != str(number):
+        raise RecordError("明细不属于当前预约")
+    kind, source = item.get("kind"), item.get("consoleKind")
+    if (item.get("classKind") != 8 or type(kind) is not int or kind not in ACTIONS
+            or type(source) is not int or source not in SOURCES):
+        raise RecordError("未确认的座位事件或操作端")
+    at = _time(item.get("createTime"))
+    if not at:
+        raise RecordError("缺少操作时间")
+    # 与网页显示的分钟精度一致，保留同分钟歧义检查。
+    return Event(at.replace(second=0, microsecond=0), SOURCES[source], ACTIONS[kind])
+
+
+def _read_operations(booking, number, fetch_page):
+    events, total = [], None
+    for page in range(1, MAX_OPERATION_PAGES + 1):
+        rows, count = fetch_page(number, page)
+        if type(count) is not int or count <= 0 or not rows or (total is not None and total != count):
+            return "incompleteDetails"
+        total = count
+        if len(events) + len(rows) > total:
+            return "incompleteDetails"
+        try:
+            events.extend(_operation(row, number) for row in rows)
+            if len(set(events)) != len(events):
+                return "incompleteDetails"
+            if len(events) == total:
+                session = complete_session(events, total=total, floor=booking.floor, room=booking.room)
+                return session if booking.matches(session) else "changedBoundaries"
+        except RecordError:
+            return "invalidEvents"
+    return "incompleteDetails"
+
+
+def _match(key, online, details):
+    """本地按预约编号而非 uuid 建索引，时间相同也不能替代编号核验。"""
+    field, value = key
+    digest = hashlib.sha256(value.encode()).hexdigest()
+    if field != "resvId" or digest not in details:
+        return "missingDetails"
+    local = details[digest]
+    if local is None:
+        return "invalidEvents"
+    # 只比较页面显示精度，真正计时仍按完整事件区间计算。
+    if not online.start or not online.end:
+        return "missingBoundaries"
+    if not online.matches(local):
+        return "changedBoundaries"
+    return local
 
 
 class History:
@@ -98,18 +174,46 @@ class History:
                 self.records[key] = "conflictingId"
         return len(self.records) - before
 
-    def result(self, first, last, pages, truncated):
+    def result(self, first, last, pages, truncated, details=None, fetch_page=None):
         sessions = []
         reasons = self.excluded.copy()
-        for item in self.records.values():
+        opened = 0
+        for key, item in self.records.items():
+            if isinstance(item, Booking):
+                if fetch_page is not None:
+                    field, number = key
+                    if (field != "resvId" or not number.isascii() or not number.isdecimal()
+                            or len(number) > 20 or number.startswith("0")):
+                        item = "missingId"
+                    elif opened >= MAX_DETAILS:
+                        truncated = True
+                        item = "detailLimit"
+                    else:
+                        opened += 1
+                        item = _read_operations(item, int(number), fetch_page)
+                elif details is not None:
+                    item = _match(key, item, details)
+                else:
+                    item = item.estimate()
             if isinstance(item, Session):
                 sessions.append(item)
             else:
                 reasons[item] += 1
-        result = summarize(sessions, first, last, excluded=reasons, breaks_known=False)
+        result = summarize(sessions, first, last, excluded=reasons,
+                           breaks_known=details is not None or fetch_page is not None)
+        note = "仅按列表估算，未扣暂离。使用 online 可读取本人操作明细。"
+        if fetch_page is not None:
+            result["detailsRead"] = opened
+            result["detailsComplete"] = not truncated and not any(
+                n for key, n in result["excluded"].items()
+                if key not in {"cancelled", "violation", "unfinished"}
+            )
+            note = "按本人操作记录扣除成对暂离，系统结束单列估算。缺失、异常或超限明细不计时，见 excluded。"
+        elif details is not None:
+            note = ("只统计在线编号、签到和结束时间均与本地相符的完整明细。暂离来自本地，"
+                    "未匹配的预约不计时。未下载新明细，也无法识别起止不变的明细修订。")
         result.update(
             pagesRead=pages, duplicates=self.duplicates, truncated=truncated,
-            note=("翻页未完成，仅显示部分结果。" if truncated else "") +
-                 "列表缺少暂离明细，签到至实际结束仅作估算。需要净时长请用浏览器明细或本地库。",
+            note=("仅显示部分预约，请缩小日期范围。" if truncated else "") + note,
         )
         return result

@@ -674,13 +674,13 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "njfu_seat_status",
         "title": "个人学习时长统计",
-        "description": "查询本人在馆时长。按记录与估算分开报告，在线列表无法扣暂离。本机明细需先同步并配置。不得把缺失数据解释为未到馆。",
+        "description": "查询本人在馆时长。online 自动读取已结束预约的操作记录，扣除暂离，单次最多10条明细。按记录与估算分开报告，留意 truncated 和 excluded。",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "dateFrom": {"type": "string", "pattern": DATE_RE, "description": "起始日，默认含结束日在内的90天。"},
                 "dateTo": {"type": "string", "pattern": DATE_RE, "description": "结束日，默认北京时间今天。"},
-                "source": {"type": "string", "enum": ["online", "local", "browser"], "description": "已配置本机库默认 local，否则 online。browser 需本机开启并由本人确认，用网页操作明细扣除暂离。"},
+                "source": {"type": "string", "enum": ["online", "list", "local", "browser", "matched"], "description": "online 复用 MCP 登录读取明细，list 只估算未扣暂离时长。local 只读本机库，matched 联网核对本地明细，browser 经本人确认打开网页。有本机库配置默认 local，否则 online。"},
             },
             "additionalProperties": False,
         },

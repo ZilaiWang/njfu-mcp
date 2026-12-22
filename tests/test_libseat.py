@@ -30,7 +30,7 @@ class SeatTests(unittest.TestCase):
     def stats(self, *pages):
         self.get.side_effect = [{"code": 0, "data": page} for page in pages]
         return self.service.call("njfu_seat_status", {
-            "dateFrom": "2000-01-01", "dateTo": "2000-01-01", "source": "online",
+            "dateFrom": "2000-01-01", "dateTo": "2000-01-01", "source": "list",
         })["studyStats"]
 
     def test_no_planned_time_or_in_progress(self):
@@ -105,7 +105,7 @@ class SeatTests(unittest.TestCase):
     def test_restricted_arguments_and_paths(self):
         names = {t["name"] for t in TOOLS if t["name"].startswith("njfu_seat_")}
         self.assertEqual(names, {"njfu_seat_rooms", "njfu_seat_status"})
-        for arg in ("seatName", "preference", "roomId", "action", "url", "path"):
+        for arg in ("seatName", "preference", "roomId", "action", "url", "path", "resvId", "uuid"):
             for name in names:
                 with self.assertRaises(InvalidArgumentError):
                     self.service.call(name, {arg: "x"})
@@ -113,6 +113,8 @@ class SeatTests(unittest.TestCase):
             self.service.call("njfu_seat_status", {"dateFrom": "2000-02-30"})
         with patch.dict(os.environ, {"NJFU_STUDY_DB": ""}), self.assertRaises(InvalidArgumentError):
             self.service.call("njfu_seat_status", {"source": "local"})
+        with patch.dict(os.environ, {"NJFU_STUDY_DB": ""}), self.assertRaises(InvalidArgumentError):
+            self.service.call("njfu_seat_status", {"source": "matched"})
         self.get.assert_not_called()
         with self.assertRaises(InvalidArgumentError):
             LibseatAdapter(Mock())._api_json(None, "/other")

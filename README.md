@@ -266,7 +266,7 @@ npx skills add ZilaiWang/njfu-mcp
 | 工具名 | 说明 |
 | :--- | :--- |
 | `njfu_seat_rooms` | 按楼层、区域汇总当前余座 |
-| `njfu_seat_status` | 个人学习统计。网页或本地明细可扣暂离，在线列表单独估算。见[统计口径与接入](STUDY.md) |
+| `njfu_seat_status` | 个人学习统计。默认在线读取操作明细并扣除暂离，无需浏览器，有本地库配置时默认离线。见[统计口径与接入](STUDY.md) |
 
 </details>
 

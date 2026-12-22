@@ -1,4 +1,4 @@
-"""图书馆余座与个人学习统计。座位业务请求仅允许两个固定的查询路径。"""
+"""图书馆余座与个人学习统计。仅允许余座、本人预约列表和对应操作明细的只读查询。"""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from typing import Any, Optional
 import urllib.parse
 import urllib.request
 
-from ..study_db import local_stats
+from ..study_db import local_details, local_stats
 from .seat_history import BEIJING, History
 from ..auth import EHALL_SERVICE, UiaAuthManager
 from ..errors import AuthExpiredError, InvalidArgumentError, NjfuError, SchemaChangedError
@@ -34,6 +34,7 @@ from .base import CampusAdapter
 LIBSEAT_HOST = "libseat.njfu.edu.cn"
 LIBSEAT_ORIGIN = f"https://{LIBSEAT_HOST}"
 LIBSEAT_API_PREFIX = "/ic-web"
+OPERATIONS = "/reserve/operate/rec"
 
 
 class LibseatAdapter(CampusAdapter):
@@ -51,6 +52,10 @@ class LibseatAdapter(CampusAdapter):
         self._token: str = ""
         self._query_lock = Lock()
         self.browser_mode = ""
+
+    def authenticated(self, action):
+        # 仅复用 MCP 会话。过期后交给用户处理，避免自动输密或重放整批预约。
+        return action(self.auth.load_jar())
 
     def _online(self, query):
         # 同一次翻页可复用认证结果，不跨查询或并发请求保留座位令牌。
@@ -162,7 +167,7 @@ class LibseatAdapter(CampusAdapter):
         *,
         params: Optional[dict[str, Any]] = None,
     ) -> dict[str, Any]:
-        if subpath not in ("/seatMenu", "/reserve/resvInfo"):
+        if subpath not in ("/seatMenu", "/reserve/resvInfo", OPERATIONS):
             raise InvalidArgumentError("仅支持余座和本人历史统计查询")
         for attempt in range(2):
             vpn_base = self._ensure_session(jar, force=(attempt > 0))
@@ -219,15 +224,17 @@ class LibseatAdapter(CampusAdapter):
         path_setting = os.environ.get("NJFU_STUDY_DB", "")
         if not source:
             source = "local" if path_setting else "online"
-        if source == "local":
+        details = None
+        if source in ("local", "matched"):
             path = Path(path_setting)
             if not path.is_absolute():
                 raise InvalidArgumentError("本地统计需由部署者设置 NJFU_STUDY_DB 绝对路径")
             try:
-                stats = local_stats(path, first, last)
+                if source == "local":
+                    return self.envelope(dataSource="local", studyStats=local_stats(path, first, last))
+                details = local_details(path, first, last)
             except (sqlite3.Error, ValueError, OSError, RuntimeError):
                 raise InvalidArgumentError("无法只读查询，请核对本地学习数据库及版本") from None
-            return self.envelope(dataSource="local", studyStats=stats)
         if source == "browser":
             if not self.browser_mode:
                 raise InvalidArgumentError("请在本机 STDIO 启动时指定 --study-browser campus 或 webvpn")
@@ -242,12 +249,13 @@ class LibseatAdapter(CampusAdapter):
             except Exception:
                 raise SchemaChangedError("请核对本机 Edge、Tk、校园网与登录状态", system="libseat") from None
             return self.envelope(dataSource="browser", studyStats=stats)
-        if source != "online":
+        if source not in ("online", "list", "matched"):
             raise InvalidArgumentError("不支持的数据来源")
 
         def query(jar):
             history = History()
             page_size, max_pages = 50, 10
+            expected = None
             for page in range(1, max_pages + 1):
                 if page > 1:
                     time.sleep(1)
@@ -256,11 +264,31 @@ class LibseatAdapter(CampusAdapter):
                     "page": page, "pageNum": page_size, "orderKey": "gmt_create", "orderModel": "desc",
                 })
                 rows = _items(response)
+                count = response.get("count")
+                if type(count) is int and count >= 0:
+                    if expected is not None and expected != count:
+                        raise SchemaChangedError("预约总数变化，请重新查询", system="libseat")
+                    expected = count
                 added = history.extend(rows)
-                truncated = len(rows) >= page_size
+                # 接口总数可能跨页含重复行。不能用收到的原始行数代替已核对的编号数。
+                if expected is not None and len(history.records) > expected:
+                    raise SchemaChangedError("预约条数与返回总数矛盾", system="libseat")
+                truncated = len(history.records) < expected if expected is not None else len(rows) >= page_size
                 if not truncated or not added:
                     break
-            return self.envelope(dataSource="online", studyStats=history.result(first, last, page, truncated))
+
+            def fetch_page(number, index):
+                # 只从同次本人列表取编号。明细分页里 pageNum 为页码，和列表含义不同。
+                time.sleep(1)
+                payload = self._api_json(jar, OPERATIONS, params={
+                    "resvId": number, "pageNum": index, "pageSize": 10,
+                    "orderKey": "createTime", "orderModel": "desc",
+                })
+                return _items(payload), payload.get("count")
+
+            stats = history.result(first, last, page, truncated, details,
+                                   fetch_page=fetch_page if source == "online" else None)
+            return self.envelope(dataSource=source, studyStats=stats)
 
         return self._online(query)
 

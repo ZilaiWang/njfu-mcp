@@ -11,8 +11,9 @@ from time import monotonic
 from playwright.sync_api import BrowserContext, Error, Locator, Page, sync_playwright
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
-from ..duration import Event, RecordError, study_intervals
+from ..duration import Event
 from ..study_stats import Session, summarize
+from .seat_events import complete_session
 
 PORTAL = "https://webvpn.njfu.edu.cn/"
 MAX_DETAILS = 10
@@ -204,13 +205,10 @@ class SeatReader:
         self.ready()
         if any(len(bucket) > 1 for bucket in positions):
             raise PageProblem("同一预约出现不同位置，已停止")
-        events = []
-        for stamp, source, action in lines:
-            if source not in {"闸机", "手机端", "系统"}:
-                raise RecordError("未知操作端")
-            events.append(Event(datetime.strptime(stamp, "%Y-%m-%d %H:%M"), source, action))
-        spans, basis = study_intervals(events)
-        return Session(spans, basis, *(next(iter(bucket), "") for bucket in positions))
+        events = [Event(datetime.strptime(stamp, "%Y-%m-%d %H:%M"), source, action)
+                  for stamp, source, action in lines]
+        floor, room = (next(iter(bucket), "") for bucket in positions)
+        return complete_session(events, total=total, floor=floor, room=room)
 
     def collect(self, first, last, limit=MAX_DETAILS):
         self.ready()
