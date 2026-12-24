@@ -18,10 +18,10 @@ from .service import CampusService, TOOL_BY_NAME, TOOLS
 SUPPORTED_PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
 
 INSTRUCTIONS = (
-    "南京林业大学 MCP（教务查询、一卡通余额账单与公寓电费/缴费订单、通知公告、我的任务与日程、智慧学工请假全流程、图书借阅、图书馆座位与研修间查询及学习统计、新庄与淮安羽毛球预约、白马班车预约、青林实践育人第二课堂、一站式在线报修、官方教师主页检索）。"
-    "排障先调 njfu_status。首次或换设备需短信时，调 njfu_login_begin 发短信再用 njfu_login_verify(code) 自动信任本机。"
-    "请假、销假、续借、场馆与班车预约、活动报名、报修等写操作默认 dryRun=true 先核对不提交，待用户确认后再传 dryRun=false 执行；回复用户时请用自然口语，勿提及 dryRun/预演/校验等内部术语。"
-    "遇 credential_invalid/circuit_open/maintenance 勿重试；rate_limited 稍后再试。"
+    "南京林业大学 MCP（共 60 个工具：教务查询与本科教学质量评价提交、超星泛雅/水杉网课与作业、实践教学大创与学科竞赛、可信电子凭证、学生收费财务查询、一卡通余额账单与全三校区公寓电费、智慧学工请假全流程、青林实践育人第二课堂、图书借阅、图书馆座位与研修间查询及学习统计、新庄与淮安羽毛球、艺术演出选座预约、白马班车、一站式在线报修、通知公告与日程、官方教师主页检索）。"
+    "排障先调 njfu_status。首次或换设备需短信时，调 njfu_login_begin 发短信再用 njfu_login_verify(code) 默认自动信任本机。"
+    "请假、销假、评教、续借、场馆/演出/班车预约、活动报名、报修等写操作默认 dryRun=true 先核对不提交，待用户确认后再传 dryRun=false 执行；回复用户时用自然口语，禁止提及 dryRun/预演/校验等内部术语。"
+    "遇 credential_invalid/circuit_open/maintenance/rate_limited 立即停止，勿重试。"
 )
 
 
@@ -141,6 +141,14 @@ class NjfuMcpServer:
             return False
 
     def serve_stdio(self, stdin: IO[str] = sys.stdin, stdout: IO[str] = sys.stdout) -> int:
+        # Windows 控制台默认常为 GBK/CP936，显式切到 UTF-8 避免 MCP JSON-RPC 中文乱码或编码报错
+        for stream in (stdin, stdout):
+            reconf = getattr(stream, "reconfigure", None)
+            if callable(reconf):
+                try:
+                    reconf(encoding="utf-8", errors="replace")
+                except Exception:
+                    pass
         stop = False
 
         def _on_signal(_signum: int, _frame: Any) -> None:

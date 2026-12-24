@@ -237,7 +237,10 @@ class UiaAuthManager:
         tmp = self.paths.root / f".cas-jar-{os.getpid()}-{time.time_ns()}.tmp"
         try:
             jar.save(str(tmp), ignore_discard=True, ignore_expires=True)
-            os.chmod(tmp, 0o600)
+            try:
+                os.chmod(tmp, 0o600)
+            except OSError:
+                pass
             os.replace(tmp, self.paths.cas_jar)
         finally:
             if tmp.exists():

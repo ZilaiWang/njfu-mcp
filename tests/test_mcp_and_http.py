@@ -1,0 +1,192 @@
+"""跨平台 MCP 协议测试（STDIO + Streamable HTTP + 60 个工具契约与脱敏自检）。"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+
+from njfu_mcp.http_server import build_streamable_http_server
+from njfu_mcp.server import NjfuMcpServer
+from njfu_mcp.service import TOOLS
+
+ROOT = Path(__file__).resolve().parent.parent
+
+NON_READONLY_TOOLS = {
+    "njfu_login_begin",
+    "njfu_login_verify",
+    "njfu_refresh_login",
+    "njfu_zhxg_leave_apply",
+    "njfu_zhxg_leave_action",
+    "njfu_lib_action",
+    "njfu_badminton_action",
+    "njfu_bus_action",
+    "njfu_xz_badminton_action",
+    "njfu_sjyr_register",
+    "njfu_repair_submit",
+    "njfu_pingjia_submit",
+    "njfu_art_action",
+}
+
+
+class _StdioClient:
+    def __init__(self, config_dir: Path) -> None:
+        env = os.environ.copy()
+        env["NJFU_CONFIG_DIR"] = str(config_dir)
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        env["PYTHONUTF8"] = "1"
+        self.proc = subprocess.Popen(
+            [sys.executable, "-m", "njfu_mcp"],
+            cwd=str(ROOT),
+            env=env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        self._id = 1
+
+    def raw(self, line: str) -> dict:
+        assert self.proc.stdin and self.proc.stdout
+        self.proc.stdin.write(line + "\n")
+        self.proc.stdin.flush()
+        return json.loads(self.proc.stdout.readline())
+
+    def req(self, method: str, params: dict | None = None) -> dict:
+        rid = self._id
+        self._id += 1
+        return self.raw(json.dumps({"jsonrpc": "2.0", "id": rid, "method": method, "params": params or {}}, ensure_ascii=False))
+
+    def call(self, name: str, args: dict | None = None) -> dict:
+        return self.req("tools/call", {"name": name, "arguments": args or {}})
+
+    def close(self) -> int:
+        if self.proc.stdin:
+            self.proc.stdin.close()
+        code = self.proc.wait(timeout=10)
+        if self.proc.stdout:
+            self.proc.stdout.close()
+        if self.proc.stderr:
+            self.proc.stderr.close()
+        return code
+
+
+class TestMcpAndHttp(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.cfg_dir = Path(self.tmp.name) / "njfu-cfg"
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_stdio_lifecycle_schema_validation_and_privacy(self) -> None:
+        c = _StdioClient(self.cfg_dir)
+        try:
+            init = c.req("initialize", {"protocolVersion": "2025-06-18"})
+            self.assertEqual(init["result"]["serverInfo"]["name"], "njfu-mcp")
+            self.assertEqual(c.req("ping")["result"], {})
+
+            tools = c.req("tools/list")["result"]["tools"]
+            self.assertEqual(len(tools), 60)
+            self.assertEqual(len(tools), len(TOOLS))
+            for t in tools:
+                self.assertEqual(t["inputSchema"]["additionalProperties"], False, t["name"])
+                self.assertEqual(t["annotations"]["readOnlyHint"], t["name"] not in NON_READONLY_TOOLS, t["name"])
+
+            # 异常 JSON 与未知方法不崩溃
+            self.assertEqual(c.raw("{bad")["error"]["code"], -32700)
+            self.assertEqual(c.req("no/such")["error"]["code"], -32601)
+            self.assertEqual(c.call("njfu_nope", {})["error"]["code"], -32602)
+
+            # 关键参数校验与教务写路径拦截
+            bad_cases = [
+                ("njfu_login_begin", {"studentNo": "20250001"}),
+                ("njfu_jw_classrooms", {"week": 5, "weekday": 3}),
+                ("njfu_jw_page", {"path": "/jsxsd/xsxk/xsxk_list"}),
+                ("njfu_jw_page", {"path": "https://evil.example.com/x"}),
+                ("njfu_zhxg_leave_apply", {"startTime": "bad", "endTime": "2026-12-26 10:00", "reason": "a", "destination": "b"}),
+                ("njfu_icard_electricity", {"meter": "gas"}),
+                ("njfu_pay_query", {"scope": "bill"}),
+                ("njfu_pingjia_submit", {"action": "evaluate_course"}),
+                ("njfu_art_action", {"action": "book", "eventId": 8}),
+                ("njfu_teacher_search", {"profileUrl": "https://evil.example.com/a"}),
+            ]
+            for name, args in bad_cases:
+                resp = c.call(name, args)
+                self.assertTrue(resp["result"]["isError"], f"{name} {args}")
+                body = json.loads(resp["result"]["content"][0]["text"])
+                self.assertEqual(body["error"]["kind"], "invalid_argument", f"{name} {args}")
+
+            # 离线状态自检绝不泄露明文凭据；仅 POSIX 校验 chmod 权限告警（Windows 无 POSIX 权限位）
+            self.cfg_dir.mkdir(parents=True, exist_ok=True)
+            cred = self.cfg_dir / "credential.json"
+            cred.write_text('{"studentNo":"20259999","password":"SUPER_SECRET_PASSWORD"}', encoding="utf-8")
+            (self.cfg_dir / "auth-state.json").write_text(
+                json.dumps({"tripped": True, "trippedKind": "credential_invalid", "trippedReason": "密码错误"}),
+                encoding="utf-8",
+            )
+            if os.name != "nt":
+                os.chmod(cred, 0o644)
+
+            st_resp = c.call("njfu_status", {})
+            txt = st_resp["result"]["content"][0]["text"]
+            self.assertNotIn("SUPER_SECRET_PASSWORD", txt)
+            self.assertNotIn("20259999", txt)
+            data = json.loads(txt)
+            self.assertTrue(data["circuitBreaker"]["tripped"])
+            if os.name != "nt":
+                self.assertIn("permissions:credential.json", data["issues"])
+        finally:
+            self.assertEqual(c.close(), 0)
+
+    def test_streamable_http_auth_and_mcp_endpoint(self) -> None:
+        # 公网无 token 必须拒绝启动
+        with self.assertRaises(ValueError):
+            build_streamable_http_server(NjfuMcpServer(), host="0.0.0.0", port=0, token="")
+
+        srv = build_streamable_http_server(NjfuMcpServer(), host="127.0.0.1", port=0, token="secret-tok-123")
+        port = srv.server_address[1]
+        th = threading.Thread(target=srv.serve_forever, daemon=True)
+        th.start()
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/healthz", timeout=5) as r:
+                self.assertEqual(r.status, 200)
+                self.assertTrue(json.loads(r.read().decode("utf-8"))["ok"])
+
+            req_unauth = urllib.request.Request(
+                f"http://127.0.0.1:{port}/mcp",
+                data=b'{"jsonrpc":"2.0","id":1,"method":"ping"}',
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(req_unauth, timeout=5)
+            self.assertEqual(ctx.exception.code, 401)
+            ctx.exception.close()
+
+            req_ok = urllib.request.Request(
+                f"http://127.0.0.1:{port}/mcp",
+                data=b'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}',
+                headers={"Content-Type": "application/json", "Authorization": "Bearer secret-tok-123"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req_ok, timeout=5) as r:
+                self.assertEqual(r.status, 200)
+                body = json.loads(r.read().decode("utf-8"))
+                self.assertEqual(body["result"]["serverInfo"]["name"], "njfu-mcp")
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+
+if __name__ == "__main__":
+    unittest.main()

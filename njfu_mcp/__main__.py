@@ -106,6 +106,13 @@ def _run_discover(svc: CampusService) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        reconf = getattr(stream, "reconfigure", None)
+        if callable(reconf):
+            try:
+                reconf(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
     ap = argparse.ArgumentParser(prog="njfu-mcp", description="南京林业大学 MCP 服务")
     ap.add_argument("--http", action="store_true", help="以 Streamable HTTP 模式启动（端点 /mcp，支持手机与远程客户端）")
     ap.add_argument("--host", default=os.environ.get("NJFU_MCP_HOST", "127.0.0.1"), help="HTTP 监听地址，默认 127.0.0.1")

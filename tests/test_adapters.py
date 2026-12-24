@@ -1,0 +1,124 @@
+"""核心校园子系统解析器与安全边界精简回归测试（纯离线、跨平台）。"""
+
+from __future__ import annotations
+
+import datetime
+import json
+import unittest
+
+from njfu_mcp.adapters.art import parse_art_event_item, parse_art_seat_availability
+from njfu_mcp.adapters.chaoxing import (
+    parse_chaoxing_courses_html,
+    parse_chaoxing_notices_payload,
+    parse_chaoxing_works_html,
+)
+from njfu_mcp.adapters.ehall import parse_calendar_events_payload, parse_taskcenter_payload
+from njfu_mcp.adapters.icard import _building_matches, parse_charge_orders, parse_electricity_reading
+from njfu_mcp.adapters.jwxt import parse_datalist_table, parse_profile_html, validate_safe_jwxt_path
+from njfu_mcp.adapters.libseat import parse_libic_spaces_payload
+from njfu_mcp.adapters.pingjia import build_save_jdp_payload
+from njfu_mcp.adapters.repair import _build_multipart_file
+from njfu_mcp.adapters.sjjx import parse_kyxl_grid_html, parse_xkjs_list_html
+from njfu_mcp.adapters.sjyr import parse_sjyr_user_detail
+from njfu_mcp.adapters.sports import next_week_dates, parse_sports_grid_payload
+from njfu_mcp.adapters.teacher import parse_teacher_search_payload
+from njfu_mcp.adapters.zzdy import parse_zzdy_page
+from njfu_mcp.errors import InvalidArgumentError
+
+
+class TestCoreAdapters(unittest.TestCase):
+    def test_jwxt_guard_and_parsers(self) -> None:
+        self.assertEqual(validate_safe_jwxt_path("/jsxsd/kscj/cjcx_query"), "/jsxsd/kscj/cjcx_query")
+        for bad in ("https://evil.com/x", "/jsxsd/xsxk/xsxk_list", "/jsxsd/grsz/grsz_xgmm", "/jsxsd/../etc"):
+            with self.assertRaises(InvalidArgumentError):
+                validate_safe_jwxt_path(bad)
+
+        html = '<table id="dataList"><tr><th>课程</th><th>成绩</th></tr><tr><td>数据结构</td><td>95</td></tr></table>'
+        headers, rows = parse_datalist_table(html)
+        self.assertEqual(headers, ["课程", "成绩"])
+        self.assertEqual(rows, [{"课程": "数据结构", "成绩": "95"}])
+
+        prof = parse_profile_html('<table id="xjkpTable"><tr><td>学号：20250001</td><td>身份证号：320102200001011234</td></tr></table>')
+        self.assertIn("****", str(prof))
+
+    def test_icard_electricity_and_charges(self) -> None:
+        self.assertTrue(_building_matches("9栋", "09栋空调"))
+        self.assertFalse(_building_matches("1栋", "11栋空调"))
+        self.assertFalse(_building_matches("9栋", "09栋空调", meter="light"))
+
+        # 新庄（度）与淮安（元）两种电表格式
+        r_xz = parse_electricity_reading({"code": 200, "map": {"showData": {"信息": "您的房间电量为 27.52 度！"}}})
+        self.assertTrue(r_xz["found"])
+        self.assertAlmostEqual(r_xz["remainingKwh"], 27.52)
+
+        r_ha = parse_electricity_reading({"code": 200, "map": {"showData": {"信息": "当前余额：27.80元"}}})
+        self.assertTrue(r_ha["found"])
+        self.assertAlmostEqual(r_ha["remainingFee"], 27.80)
+
+        ords = parse_charge_orders(
+            {"code": 200, "orderList": [{"orderid": "O1", "tranamt": 10, "status": 1, "orderDetailList": [{"feeitemid": 509, "tranamt": 10}]}]},
+            feeitem_names={"509": "本部公寓洗浴"},
+        )
+        self.assertEqual(ords["orders"][0]["items"][0]["feeitemName"], "本部公寓洗浴")
+
+    def test_ehall_libseat_sports_sjyr_repair_teacher(self) -> None:
+        tc = parse_taskcenter_payload({"resultCode": 0, "result": {"total": 1, "data": [{"taskId": "T1", "title": "请假审批"}]}})
+        self.assertEqual(tc["items"][0]["title"], "请假审批")
+
+        evts = parse_calendar_events_payload([{"date": "2026-12-25", "events": [{"schedule": {"id": 1, "title": "组会"}}]}])
+        self.assertEqual(evts[0]["title"], "组会")
+
+        sp = parse_libic_spaces_payload(
+            {"ret": 1, "data": [{"name": "8A505", "open": ["07:30", "22:00"], "ts": [{"start": "2026-12-24 14:00", "end": "2026-12-24 16:00"}]}]},
+            date="2026-12-24", start_time="09:00", end_time="11:00", only_available=True,
+        )
+        self.assertEqual(sp["count"], 1)
+
+        self.assertEqual(next_week_dates(datetime.date(2026, 12, 24))[0]["date"], "2026-12-28")
+        grid = parse_sports_grid_payload(
+            {"code": "1000", "date": [{"ssk": "17:15", "esk": "18:15", "data": [{"sitenum": "10", "status": "1", "setmoneys": "25"}]}]},
+            date_str="2026-12-28", only_available=True,
+        )
+        self.assertEqual(grid["slots"][0]["courts"][0]["venue"], "综合羽毛球馆")
+
+        self.assertEqual(parse_sjyr_user_detail({"data": {"phone": "13812345678"}})["phone"], "138****5678")
+        body, hdr = _build_multipart_file("file", "a.jpg", b"\xff\xd8", "image/jpeg")
+        self.assertIn("multipart/form-data", hdr)
+        self.assertIn(b'filename="a.jpg"', body)
+        self.assertEqual(
+            parse_teacher_search_payload({"total": 1, "data": [{"title": "张教授", "cnUrl": "http://teacher.njfu.edu.cn/a"}]})["items"][0]["profileUrl"],
+            "https://teacher.njfu.edu.cn/a",
+        )
+
+    def test_chaoxing_zzdy_pingjia_sjjx_art(self) -> None:
+        cx_html = '<div class="course clearfix"><div class="course-cover"><a href="https://mooc1.chaoxing.com/visit/stucoursemiddle?courseid=1&clazzid=2&cpi=3"></a></div><span class="course-name" title="计算方法">计算方法</span></div>'
+        self.assertEqual(parse_chaoxing_courses_html(cx_html)[0]["name"], "计算方法")
+        self.assertTrue(parse_chaoxing_works_html('<li onclick="goTask(this);"><p class="overHidden2">作业1</p><p class="status">未交</p></li>')[0]["pending"])
+        self.assertEqual(len(parse_chaoxing_notices_payload({"notices": {"list": [{"title": "通知"}]}})), 1)
+        self.assertEqual(parse_zzdy_page({"code": 0, "data": {"total": 1, "records": [{"id": "1"}]}})["total"], 1)
+
+        lv = json.dumps([{"level": "很符合", "djfz": 0, "weight": 100}, {"level": "较符合", "djfz": 0, "weight": 80}], ensure_ascii=False)
+        built = build_save_jdp_payload(
+            course_row={"xspjid": "E1"},
+            task_meta={"taskid": "T1", "libid": "L1", "xnxqid": "2026-2027-1"},
+            rubric_payload={"zbkzf": 100.0, "list": [
+                {"zbid": "Z1", "zbmc": "态度", "evaltype": 1, "fz": 50.0, "sfbt": 1, "leveljson": lv},
+                {"zbid": "Z2", "zbmc": "互动", "evaltype": 1, "fz": 50.0, "sfbt": 1, "leveljson": lv},
+            ]},
+            preset="excellent",
+            avoid_identical=True,
+        )
+        self.assertAlmostEqual(built["totalScore"], 90.0)
+
+        self.assertEqual(parse_kyxl_grid_html("<table><tr><th>项目</th><th>状态</th></tr><tr><td>林木AI</td><td>立项</td></tr></table>")[0]["项目"], "林木AI")
+        self.assertEqual(parse_xkjs_list_html('<table><tbody><tr><td>1</td><td><a href="/js/n/1">竞赛通知</a></td><td>2026-10-15</td></tr></tbody></table>')[0]["date"], "2026-10-15")
+        self.assertEqual(parse_art_event_item({"id": 8, "theme": "牡丹亭"})["eventId"], 8)
+        avail = parse_art_seat_availability(
+            {"activity": {"room": {"capacity": 500}}, "myAttendees": [{"seat": {"id": 9, "name": "A1-09"}}]},
+            {"seatLimit": 2, "others": {"1": [{"id": 10}]}},
+        )
+        self.assertEqual(avail["availableCount"], 498)
+
+
+if __name__ == "__main__":
+    unittest.main()

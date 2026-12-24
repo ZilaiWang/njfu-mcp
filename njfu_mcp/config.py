@@ -84,7 +84,10 @@ def atomic_write_text(path: Path, content: str, mode: int = 0o600) -> None:
             f.write(content)
             f.flush()
             os.fsync(f.fileno())
-        os.chmod(tmp_path, mode)
+        try:
+            os.chmod(tmp_path, mode)
+        except OSError:
+            pass
         os.replace(tmp_path, path)
     except Exception:
         try:
@@ -198,9 +201,10 @@ def _unlock_fd(fd: int) -> None:
 
 @contextmanager
 def auth_file_lock(paths: Optional[ConfigPaths] = None, timeout_seconds: float = 15.0) -> Iterator[None]:
-    """跨平台（macOS / Linux / Windows）排他文件锁，超时返回带持锁 PID 的结构化错误。"""
+    """跨平台（Windows / macOS / Linux / Android）排他文件锁，超时返回带持锁 PID 的结构化错误。"""
     p = paths or get_paths()
     ensure_config_dir(p.root)
+    pid_file = p.lock_file.with_suffix(".pid")
     fd = os.open(str(p.lock_file), os.O_CREAT | os.O_RDWR, 0o600)
     deadline = time.monotonic() + timeout_seconds
     acquired = False
@@ -209,16 +213,15 @@ def auth_file_lock(paths: Optional[ConfigPaths] = None, timeout_seconds: float =
             if _try_lock_fd(fd):
                 acquired = True
                 try:
-                    os.ftruncate(fd, 0)
-                    os.lseek(fd, 0, os.SEEK_SET)
-                    os.write(fd, f"{os.getpid()}\n".encode("ascii"))
+                    # 独立写入 .pid 文件，避免 Windows 强制字节锁导致等待方读取 PID 时触发 PermissionError
+                    pid_file.write_text(f"{os.getpid()}\n", encoding="utf-8")
                 except OSError:
                     pass
                 break
             if time.monotonic() >= deadline:
                 holder = ""
                 try:
-                    holder = p.lock_file.read_text(encoding="utf-8").strip()
+                    holder = pid_file.read_text(encoding="utf-8").strip()
                 except OSError:
                     pass
                 pid_tip = f"（持锁 PID {holder}）" if holder else ""
@@ -234,7 +237,8 @@ def auth_file_lock(paths: Optional[ConfigPaths] = None, timeout_seconds: float =
     finally:
         if acquired:
             try:
-                os.ftruncate(fd, 0)
+                if pid_file.exists():
+                    pid_file.unlink()
             except OSError:
                 pass
             _unlock_fd(fd)
