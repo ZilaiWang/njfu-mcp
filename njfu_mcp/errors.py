@@ -10,7 +10,9 @@ SECRET_PATTERNS = [
     (
         re.compile(
             r"(?i)((?:CAS)?TGC|CAS_DEVICE|CAS_FP|bzb_njw|bzb_jsxsd|_sop_session_|"
-            r"JSESSIONID|MOD_AUTH_CAS|SESSION|jwtOpacAuth|synjones-auth|satoken|my_client_ticket|uniToken|jwt|token|cookie)(\s*[:=]\s*)([^;\s,&\"']+)"
+            r"JSESSIONID|MOD_AUTH_CAS|SESSION|jwtOpacAuth|synjones-auth|satoken|my_client_ticket|"
+            r"uniToken|choosoft_token|choosoft|logintoken|use_token|token-cas|access_token|accessToken|"
+            r"ssoUuid|sessionKey|vc3|jwt|token|cookie)(\s*[:=]\s*)([^;\s,&\"']+)"
         ),
         r"\1\2***",
     ),

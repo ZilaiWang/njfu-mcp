@@ -177,6 +177,7 @@ class BusAdapter(CampusAdapter):
     """南京林业大学白马班车预约系统（apaas.njfu.edu.cn/app/139）适配器。"""
 
     system_id = "bus"
+    app_id = BUS_APP_ID
     origin = APAAS_ORIGIN
     domain = APAAS_DOMAIN
     service_url = EHALL_SERVICE
@@ -195,7 +196,7 @@ class BusAdapter(CampusAdapter):
         if self._token and (self._token_exp - 120.0) > time.time():
             return
         op = self._opener_factory(jar, follow_redirects=False)
-        redir_path = f"/app/{BUS_APP_ID}/flow/todo"
+        redir_path = f"/app/{self.app_id}/flow/todo"
         third_redirect = f"{self.origin}/oauth/succ?redirect={urllib.parse.quote(redir_path, safe='')}"
 
         req1 = urllib.request.Request(
@@ -204,17 +205,17 @@ class BusAdapter(CampusAdapter):
             headers={"Content-Type": "application/json;charset=UTF-8", "Accept": "application/json"},
             method="POST",
         )
-        r1 = fetch_url(op, req1, timeout=HTTP_TIMEOUT, system="bus", check_maintenance=False)
+        r1 = fetch_url(op, req1, timeout=HTTP_TIMEOUT, system=self.system_id, check_maintenance=False)
         d1 = json.loads(r1.text)
         auth_url = (d1.get("data") or {}).get("url")
         if not auth_url:
-            raise SchemaChangedError("aPaaS 未返回 CAS 授权跳转地址", system="bus", detail=r1.text[:200])
+            raise SchemaChangedError("aPaaS 未返回 CAS 授权跳转地址", system=self.system_id, detail=r1.text[:200])
 
         u = auth_url
         callback_url = ""
         last = None
         for _ in range(10):
-            r = fetch_url(op, u, timeout=HTTP_TIMEOUT, system="bus", allow_redirect_codes=True, check_maintenance=False)
+            r = fetch_url(op, u, timeout=HTTP_TIMEOUT, system=self.system_id, allow_redirect_codes=True, check_maintenance=False)
             last = r
             loc = r.headers.get("location") or ""
             if r.status in (301, 302, 303, 307, 308) and loc:
@@ -227,15 +228,15 @@ class BusAdapter(CampusAdapter):
 
         if not callback_url:
             if last and ("uia.njfu.edu.cn/authserver/login" in last.url or 'id="fm1"' in last.text):
-                raise AuthExpiredError("白马班车预约统一认证会话失效", system="bus")
-            raise AuthExpiredError("白马班车 CAS 单点登录未返回回调票据", system="bus")
+                raise AuthExpiredError("aPaaS 统一认证会话失效", system=self.system_id)
+            raise AuthExpiredError("aPaaS CAS 单点登录未返回回调票据", system=self.system_id)
 
         qs = urllib.parse.parse_qs(urllib.parse.urlparse(callback_url).query)
         authmode = (qs.get("authmode") or ["cas"])[0]
         ticket = (qs.get("ticket") or [""])[0]
         redir = (qs.get("redirect") or [redir_path])[0]
         if not ticket:
-            raise AuthExpiredError("白马班车 CAS 回调缺少 ticket", system="bus")
+            raise AuthExpiredError("aPaaS CAS 回调缺少 ticket", system=self.system_id)
 
         backurl = f"{self.origin}/oauth/succ?redirect={urllib.parse.quote(redir, safe='')}&authmode={authmode}"
         req2 = urllib.request.Request(
@@ -244,11 +245,11 @@ class BusAdapter(CampusAdapter):
             headers={"Content-Type": "application/json;charset=UTF-8", "Accept": "application/json"},
             method="POST",
         )
-        r2 = fetch_url(op, req2, timeout=HTTP_TIMEOUT, system="bus", check_maintenance=False)
+        r2 = fetch_url(op, req2, timeout=HTTP_TIMEOUT, system=self.system_id, check_maintenance=False)
         d2 = json.loads(r2.text)
         tok = (d2.get("data") or {}).get("token") if isinstance(d2.get("data"), dict) else ""
         if not tok:
-            raise AuthExpiredError("白马班车系统未签发 Bearer 令牌", system="bus", detail=r2.text[:200])
+            raise AuthExpiredError("aPaaS 系统未签发 Bearer 令牌", system=self.system_id, detail=r2.text[:200])
         self._token = tok
         self._token_exp = _decode_jwt_exp(tok)
 
@@ -267,7 +268,7 @@ class BusAdapter(CampusAdapter):
         hdrs = {
             "Authorization": f"Bearer {self._token}",
             "Accept": "application/json",
-            "Referer": f"{self.origin}/app/{BUS_APP_ID}/flow/todo",
+            "Referer": f"{self.origin}/app/{self.app_id}/flow/todo",
         }
         body: Optional[bytes] = None
         if method == "GET" and payload:
@@ -280,23 +281,23 @@ class BusAdapter(CampusAdapter):
             op,
             urllib.request.Request(full, data=body, headers=hdrs, method=method),
             timeout=HTTP_TIMEOUT,
-            system="bus",
+            system=self.system_id,
             check_maintenance=False,
         )
         if res.status == 401:
             self._clear_token()
-            raise AuthExpiredError("白马班车令牌已过期（HTTP 401）", system="bus")
+            raise AuthExpiredError("aPaaS 令牌已过期（HTTP 401）", system=self.system_id)
         try:
             obj = json.loads(res.text)
         except json.JSONDecodeError as e:
-            raise SchemaChangedError(f"白马班车接口 {path} 未返回合法 JSON", system="bus", detail=res.text[:200]) from e
+            raise SchemaChangedError(f"aPaaS 接口 {path} 未返回合法 JSON", system=self.system_id, detail=res.text[:200]) from e
 
         if obj.get("code") in (401, 403) and "token" in str(obj.get("message") or "").lower():
             self._clear_token()
-            raise AuthExpiredError("白马班车会话已失效", system="bus")
+            raise AuthExpiredError("aPaaS 会话已失效", system=self.system_id)
         if not obj.get("success") and not allow_fail:
             msg = str(obj.get("message") or f"code={obj.get('code')}")
-            raise InvalidArgumentError(f"白马班车预约系统提示：{msg}")
+            raise InvalidArgumentError(f"aPaaS 业务系统提示：{msg}")
         return obj
 
     def _query_link_distinct(

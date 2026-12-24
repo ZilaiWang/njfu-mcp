@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+import gzip
 import html as htmllib
 import http.cookiejar
 import json
@@ -98,6 +99,93 @@ def parse_articles_payload(payload: Any, *, site_name: str = "", column_name: st
     }
 
 
+def parse_taskcenter_payload(payload: Any) -> dict[str, Any]:
+    """解析融合门户任务中心（todotask / donetask / processApply / processTrack）响应。"""
+    if not isinstance(payload, dict) or not isinstance(payload.get("result"), dict):
+        raise SchemaChangedError("融合门户任务中心接口返回异常结构", system="ehall", detail=str(payload)[:200])
+    res = payload["result"]
+    raw_items = res.get("data") if isinstance(res.get("data"), list) else []
+    items: list[dict[str, Any]] = []
+    for r in raw_items:
+        if not isinstance(r, dict):
+            continue
+        items.append(
+            {
+                "id": r.get("id") or r.get("taskId") or r.get("instanceId") or "",
+                "title": str(r.get("title") or r.get("name") or r.get("processName") or "").strip(),
+                "source": str(r.get("appName") or r.get("systemName") or r.get("source") or "").strip(),
+                "category": str(r.get("taskType") or r.get("category") or "").strip(),
+                "applicant": str(r.get("startUserName") or r.get("creator") or r.get("applicant") or "").strip(),
+                "status": str(r.get("statusName") or r.get("status") or "").strip(),
+                "createdAt": str(r.get("createTime") or r.get("startTime") or "").strip(),
+                "receivedAt": str(r.get("receiveTime") or r.get("updateTime") or "").strip(),
+                "url": str(r.get("pcUrl") or r.get("url") or r.get("mobileUrl") or "").strip(),
+            }
+        )
+    return {
+        "total": int(res.get("total") or len(items)),
+        "count": len(items),
+        "items": items,
+    }
+
+
+def parse_calendar_events_payload(payload: Any) -> list[dict[str, Any]]:
+    """解析融合门户「我的日程」calendarList.rst 返回的日历事件数组。"""
+    if not isinstance(payload, list):
+        raise SchemaChangedError("融合门户日程接口返回异常结构", system="ehall", detail=str(payload)[:200])
+    events: list[dict[str, Any]] = []
+    for day_or_evt in payload:
+        if not isinstance(day_or_evt, dict):
+            continue
+        nested = day_or_evt.get("events")
+        raw_list = nested if isinstance(nested, list) else [day_or_evt]
+        day_str = str(day_or_evt.get("date") or "")
+        for ev in raw_list:
+            if not isinstance(ev, dict):
+                continue
+            sch = ev.get("schedule") if isinstance(ev.get("schedule"), dict) else ev
+            if not sch.get("title") and not sch.get("id"):
+                continue
+            events.append(
+                {
+                    "id": sch.get("id") or "",
+                    "date": day_str or str(sch.get("startDate") or "")[:10],
+                    "title": str(sch.get("title") or "").strip(),
+                    "location": str(sch.get("location") or "").strip(),
+                    "startTime": str(sch.get("startDate") or sch.get("startTime") or "").strip(),
+                    "endTime": str(sch.get("endDate") or sch.get("endTime") or "").strip(),
+                    "allDay": bool(sch.get("allDay")),
+                    "category": str((sch.get("cateGory") or {}).get("name") if isinstance(sch.get("cateGory"), dict) else (sch.get("categoryName") or "")),
+                    "description": str(sch.get("remark") or sch.get("content") or sch.get("description") or "").strip(),
+                }
+            )
+    return events
+
+
+def parse_calendar_categories_payload(payload: Any) -> list[dict[str, Any]]:
+    if not isinstance(payload, dict) or not isinstance(payload.get("result"), dict):
+        return []
+    raw = payload["result"].get("data")
+    if not isinstance(raw, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for grp in raw:
+        if not isinstance(grp, dict):
+            continue
+        subs = []
+        for c in grp.get("teamCategoryVOS") or []:
+            if isinstance(c, dict):
+                subs.append(
+                    {
+                        "id": c.get("calendarCateId"),
+                        "name": str(c.get("calendarCateName") or c.get("name") or "").strip(),
+                        "allowEdit": bool(c.get("allowEdit")),
+                    }
+                )
+        out.append({"groupId": grp.get("id"), "groupName": str(grp.get("name") or "").strip(), "categories": subs})
+    return out
+
+
 class EhallAdapter(CampusAdapter):
     """融合门户与公开入口诊断适配器。"""
 
@@ -130,13 +218,29 @@ class EhallAdapter(CampusAdapter):
         if params:
             sep = "&" if "?" in url else "?"
             url += sep + urllib.parse.urlencode(params)
-        return self.request_json(
+        res = self.request_raw(
             jar,
             url,
             method="GET",
             referer=self.origin + "/",
-            headers={"X-Requested-With": "XMLHttpRequest"},
+            headers={"X-Requested-With": "XMLHttpRequest", "Accept": "application/json, text/javascript, */*"},
         )
+        raw_bytes = res.body
+        if raw_bytes[:2] == b"\x1f\x8b":
+            try:
+                raw_bytes = gzip.decompress(raw_bytes)
+            except OSError:
+                pass
+        txt = raw_bytes.decode("utf-8", "replace")
+        try:
+            return json.loads(txt)
+        except json.JSONDecodeError as e:
+            raise SchemaChangedError(
+                f"{self.system_id} 接口未返回合法 JSON",
+                system=self.system_id,
+                http_status=res.status,
+                detail=txt[:300],
+            ) from e
 
     def get_card_balance(self, *, include_summary: bool = False) -> dict[str, Any]:
         def action(jar: http.cookiejar.CookieJar) -> dict[str, Any]:
@@ -263,6 +367,97 @@ class EhallAdapter(CampusAdapter):
                 column_name=str(chosen_col.get("columnName") or ""),
             )
             return self.envelope(scope=scope, siteId=str(chosen_site["siteId"]), columnId=str(chosen_col["columnId"]), **parsed)
+
+        return self.authenticated(action)
+
+    def get_tasks(
+        self,
+        *,
+        scope: str = "all",
+        page: int = 1,
+        limit: int = 20,
+    ) -> dict[str, Any]:
+        """查询融合门户「我的任务」（全校统一待阅办 / 已阅办 / 我的申请 / 流程跟踪）。"""
+        valid = ("all", "todo", "done", "apply", "track")
+        if scope not in valid:
+            raise InvalidArgumentError("scope 仅支持 " + " / ".join(valid))
+
+        pg = max(1, int(page or 1))
+        ps = max(1, min(50, int(limit or 20)))
+        endpoints = {
+            "todo": "/ywtbapi/_web/_apps/taskcenter/query/api/v3/taskcenter/todotask",
+            "done": "/ywtbapi/_web/_apps/taskcenter/query/api/v3/taskcenter/donetask",
+            "apply": "/ywtbapi/_web/_apps/taskcenter/query/api/v3/taskcenter/processApply",
+            "track": "/ywtbapi/_web/_apps/taskcenter/query/api/v3/taskcenter/processTrack",
+        }
+        targets = list(endpoints.keys()) if scope == "all" else [scope]
+
+        def action(jar: http.cookiejar.CookieJar) -> dict[str, Any]:
+            sections: dict[str, Any] = {}
+            for key in targets:
+                raw = self._ehall_json(
+                    jar,
+                    endpoints[key],
+                    {"_p": _P_COMMON, "pageIndex": str(pg), "pageSize": str(ps)},
+                )
+                sections[key] = parse_taskcenter_payload(raw)
+            return self.envelope(scope=scope, page=pg, limit=ps, **sections)
+
+        return self.authenticated(action)
+
+    def get_schedule(
+        self,
+        *,
+        start_date: str = "",
+        end_date: str = "",
+        include_categories: bool = True,
+        include_ics: bool = False,
+    ) -> dict[str, Any]:
+        """查询融合门户「我的日程」（个人与共享日历事件及分类）。"""
+        today = datetime.date.today()
+        s_str = (start_date or "").strip() or (today - datetime.timedelta(days=today.weekday())).isoformat()
+        e_str = (end_date or "").strip() or (today + datetime.timedelta(days=30)).isoformat()
+        for label, val in (("startDate", s_str), ("endDate", e_str)):
+            if not re.match(r"^\d{4}-\d{2}-\d{2}$", val):
+                raise InvalidArgumentError(f"{label} 格式须为 YYYY-MM-DD")
+            try:
+                datetime.date.fromisoformat(val)
+            except ValueError as e:
+                raise InvalidArgumentError(f"{label} 不是合法日期：{val}") from e
+
+        def action(jar: http.cookiejar.CookieJar) -> dict[str, Any]:
+            raw = self._ehall_json(
+                jar,
+                "/calendar/mgr/api/njfu/calendarList.rst",
+                {
+                    "_p": _P_COMMON,
+                    "fromDate": f"{s_str}T00:00:00.000Z",
+                    "endDate": f"{e_str}T23:59:59.000Z",
+                    "categoryIds": "",
+                    "type": "0",
+                    "queryType": "0",
+                },
+            )
+            events = parse_calendar_events_payload(raw)
+            out: dict[str, Any] = {
+                "startDate": s_str,
+                "endDate": e_str,
+                "count": len(events),
+                "events": events,
+            }
+            if include_categories:
+                try:
+                    cat_raw = self._ehall_json(jar, "/calendar/mgr/api/category/list.rst", {"_p": _P_COMMON})
+                    out["categories"] = parse_calendar_categories_payload(cat_raw)
+                except Exception:
+                    out["categories"] = []
+            if include_ics:
+                try:
+                    ics_raw = self._ehall_json(jar, "/calendar/mgr/api/ics/getIcsUrl.rst", {"_p": _P_COMMON})
+                    out["ics"] = (ics_raw.get("result") if isinstance(ics_raw, dict) else None)
+                except Exception:
+                    out["ics"] = None
+            return self.envelope(**out)
 
         return self.authenticated(action)
 

@@ -37,6 +37,8 @@ from .base import CampusAdapter
 LIBSEAT_HOST = "libseat.njfu.edu.cn"
 LIBSEAT_ORIGIN = f"https://{LIBSEAT_HOST}"
 LIBSEAT_API_PREFIX = "/ic-web"
+LIBIC_HOST = "libic.njfu.edu.cn"
+LIBIC_ORIGIN = f"https://{LIBIC_HOST}"
 BEIJING = datetime.timezone(datetime.timedelta(hours=8))
 
 # 扣除暂离时单次调用最多新查 10 条未缓存预约的操作明细，并放慢间隔避免触发学校频率风控
@@ -696,6 +698,101 @@ def compute_study_stats(
     }
 
 
+def parse_libic_spaces_payload(
+    raw: Any,
+    *,
+    date: str,
+    keyword: str = "",
+    start_time: str = "",
+    end_time: str = "",
+    only_available: bool = False,
+) -> dict[str, Any]:
+    """解析 libic.njfu.edu.cn（IC2 空间预约系统）返回的研修间/设备及当日空闲时段。"""
+    if not isinstance(raw, dict) or raw.get("ret") != 1 or not isinstance(raw.get("data"), list):
+        raise SchemaChangedError("图书馆空间查询接口返回异常格式", system="libic")
+
+    want_s = _hhmm_to_min(start_time) if start_time else None
+    want_e = _hhmm_to_min(end_time) if end_time else None
+    kw = (keyword or "").strip().lower()
+
+    spaces: list[dict[str, Any]] = []
+    avail_count = 0
+    for item in raw["data"]:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or item.get("devName") or item.get("title") or "").strip()
+        kind_name = str(item.get("kindName") or item.get("className") or "").strip()
+        lab_name = str(item.get("labName") or "").strip()
+        if kw and kw not in f"{name} {kind_name} {lab_name}".lower():
+            continue
+
+        open_start = str(item.get("openStart") or "08:00")[:5]
+        open_end = str(item.get("openEnd") or "21:30")[:5]
+        ops = item.get("ops")
+        if isinstance(ops, list) and ops and isinstance(ops[0], dict):
+            os_s = str(ops[0].get("start") or "")
+            oe_s = str(ops[0].get("end") or "")
+            if len(os_s) >= 5:
+                open_start = os_s[-5:]
+            if len(oe_s) >= 5:
+                open_end = oe_s[-5:]
+
+        booked_ranges: list[tuple[int, int]] = []
+        booked_display: list[dict[str, str]] = []
+        for ts in item.get("ts") or []:
+            if not isinstance(ts, dict):
+                continue
+            dt_s = _parse_ts_or_str(ts.get("start"))
+            dt_e = _parse_ts_or_str(ts.get("end"))
+            if not dt_s or not dt_e:
+                continue
+            bs = dt_s.hour * 60 + dt_s.minute
+            be = dt_e.hour * 60 + dt_e.minute
+            if be > bs:
+                booked_ranges.append((bs, be))
+                booked_display.append({"start": dt_s.strftime("%H:%M"), "end": dt_e.strftime("%H:%M")})
+
+        min_m = int(item.get("min") or 60)
+        free_slots = compute_free_slots(open_start, open_end, booked_ranges, min_minutes=min(min_m, 60))
+        open_ok = int(item.get("devsta") or 0) == 0
+
+        if want_s is not None and want_e is not None:
+            in_hours = want_s >= _hhmm_to_min(open_start) and want_e <= _hhmm_to_min(open_end)
+            conflict = any(want_s < be and want_e > bs for bs, be in booked_ranges)
+            avail = open_ok and in_hours and not conflict
+        else:
+            avail = open_ok and len(free_slots) > 0
+
+        if avail:
+            avail_count += 1
+        if only_available and not avail:
+            continue
+
+        spaces.append(
+            {
+                "name": name,
+                "category": lab_name,
+                "area": kind_name,
+                "minUsers": int(item.get("minUser") or 1),
+                "maxUsers": int(item.get("maxUser") or 1),
+                "minMinutes": min_m,
+                "maxMinutes": int(item.get("max") or 0),
+                "openStart": open_start,
+                "openEnd": open_end,
+                "available": avail,
+                "freeSlots": free_slots,
+                "bookedSlots": booked_display,
+            }
+        )
+
+    return {
+        "date": date,
+        "count": len(spaces),
+        "availableCount": avail_count,
+        "spaces": spaces,
+    }
+
+
 def _parse_credit(raw: Any) -> dict[str, Any]:
     d = raw.get("data") if isinstance(raw, dict) else {}
     if not isinstance(d, dict):
@@ -1175,5 +1272,83 @@ class LibseatAdapter(CampusAdapter):
                     pending_count=pending_count,
                 )
             return self.envelope(**payload)
+
+        return self.authenticated(_do)
+
+    def get_spaces(
+        self,
+        *,
+        kind: str = "study_room",
+        date: str = "",
+        keyword: str = "",
+        start_time: str = "",
+        end_time: str = "",
+        only_available: bool = False,
+    ) -> dict[str, Any]:
+        """经官方 WebVPN 只读查询图书馆研修间（study_room）或投影仪（projector）实时占用与空闲时段。"""
+        kind_map = {"study_room": "1", "projector": "4"}
+        if kind not in kind_map:
+            raise InvalidArgumentError("kind 仅支持 study_room（研修间）或 projector（投影仪）")
+        date_s = _validate_date(date, "date") if (date or "").strip() else _today_str()
+        start_s = _validate_hhmm(start_time, "startTime") if (start_time or "").strip() else ""
+        end_s = _validate_hhmm(end_time, "endTime") if (end_time or "").strip() else ""
+        if bool(start_s) != bool(end_s):
+            raise InvalidArgumentError("筛选时间段时需同时提供 startTime 和 endTime")
+        if start_s and end_s and _hhmm_to_min(end_s) <= _hhmm_to_min(start_s):
+            raise InvalidArgumentError("endTime 必须晚于 startTime")
+
+        def _do(jar: http.cookiejar.CookieJar) -> dict[str, Any]:
+            vpn = resolve_webvpn_base(self.auth, jar, LIBIC_ORIGIN)
+            cas_url = f"{self.auth.login_url}?service={urllib.parse.quote(f'http://{LIBIC_HOST}/loginall.aspx?page=', safe='')}"
+            op_nr = build_opener(jar, follow_redirects=False)
+            r_st = fetch_url(op_nr, cas_url, timeout=LOGIN_TIMEOUT, system="uia", allow_redirect_codes=True)
+            loc = htmllib.unescape(r_st.headers.get("location") or "")
+            if r_st.status not in (301, 302, 303) or "ticket=" not in loc:
+                raise AuthExpiredError("CAS 未签发图书馆空间系统票据，请重新登录", system="libic")
+            op = build_opener(jar, follow_redirects=True)
+            fetch_url(op, rewrite_url_to_webvpn(loc, LIBIC_HOST, vpn), timeout=LOGIN_TIMEOUT, system="libic", check_maintenance=False)
+
+            q = urllib.parse.urlencode(
+                {
+                    "byType": "devcls",
+                    "classkind": kind_map[kind],
+                    "display": "fp",
+                    "md": "d",
+                    "date": date_s,
+                    "act": "get_rsv_sta",
+                }
+            )
+            r_dev = fetch_url(op, f"{vpn}/ClientWeb/pro/ajax/device.aspx?{q}", timeout=HTTP_TIMEOUT, system="libic", check_maintenance=False)
+            try:
+                raw = json.loads(r_dev.text)
+            except json.JSONDecodeError as e:
+                raise SchemaChangedError("图书馆空间接口未返回合法 JSON", system="libic", detail=r_dev.text[:200]) from e
+
+            parsed = parse_libic_spaces_payload(
+                raw,
+                date=date_s,
+                keyword=keyword,
+                start_time=start_s,
+                end_time=end_s,
+                only_available=only_available,
+            )
+
+            # 同步查询个人当前空间预约（轻量单次 GET，失败不阻断）
+            my_resvs: list[dict[str, Any]] = []
+            try:
+                r_my = fetch_url(
+                    op,
+                    f"{vpn}/ClientWeb/pro/ajax/reserve.aspx?act=get_my_resv&stat_flag=9",
+                    timeout=HTTP_TIMEOUT,
+                    system="libic",
+                    check_maintenance=False,
+                )
+                j_my = json.loads(r_my.text)
+                if isinstance(j_my, dict) and isinstance(j_my.get("data"), list):
+                    my_resvs = j_my["data"]
+            except Exception:
+                pass
+
+            return self.envelope(viaWebVpn=True, kind=kind, myReservations=my_resvs, **parsed)
 
         return self.authenticated(_do)

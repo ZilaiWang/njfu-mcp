@@ -18,9 +18,9 @@ from .service import CampusService, TOOL_BY_NAME, TOOLS
 SUPPORTED_PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
 
 INSTRUCTIONS = (
-    "南京林业大学 MCP（教务查询、一卡通余额与账单、通知公告、智慧学工请假全流程、图书借阅、图书馆座位查询与学习时长统计、淮安羽毛球预约、白马班车预约）。"
+    "南京林业大学 MCP（教务查询、一卡通余额账单与公寓电费/缴费订单、通知公告、我的任务与日程、智慧学工请假全流程、图书借阅、图书馆座位与研修间查询及学习统计、新庄与淮安羽毛球预约、白马班车预约、青林实践育人第二课堂、一站式在线报修、官方教师主页检索）。"
     "排障先调 njfu_status。首次或换设备需短信时，调 njfu_login_begin 发短信再用 njfu_login_verify(code) 自动信任本机。"
-    "请假、销假、续借、场馆与班车预约等写操作默认 dryRun=true 先核对不提交，待用户确认后再传 dryRun=false 执行；回复用户时请用自然口语，勿提及 dryRun/预演/校验等内部术语。"
+    "请假、销假、续借、场馆与班车预约、活动报名、报修等写操作默认 dryRun=true 先核对不提交，待用户确认后再传 dryRun=false 执行；回复用户时请用自然口语，勿提及 dryRun/预演/校验等内部术语。"
     "遇 credential_invalid/circuit_open/maintenance 勿重试；rate_limited 稍后再试。"
 )
 
