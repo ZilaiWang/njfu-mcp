@@ -6,21 +6,28 @@ import datetime
 import unittest
 
 from njfu_mcp.adapters.jwxt import (
+    JwxtAdapter,
     format_schedule_text,
+    parse_academic_warning_main_html,
+    parse_audit_compare_index_html,
     parse_calendar_html,
     parse_certificates_html,
     parse_classroom_grid,
     parse_datalist_table,
+    parse_exam_affair_html,
     parse_exact_period,
     parse_modules_html,
     parse_plan_completion_html,
     parse_profile_html,
+    parse_schedule_extras_html,
     parse_schedule_html,
+    parse_study_audit_html,
     parse_timetable_grid,
     parse_weeks,
     validate_safe_jwxt_path,
 )
-from njfu_mcp.errors import InvalidArgumentError, SchemaChangedError
+from njfu_mcp.errors import InvalidArgumentError, RateLimitedError, SchemaChangedError
+from njfu_mcp.http_client import HttpResponse
 
 
 class TestJwxtParsers(unittest.TestCase):
@@ -228,6 +235,128 @@ class TestJwxtParsers(unittest.TestCase):
         for bad in bad_paths:
             with self.assertRaises(InvalidArgumentError, msg=bad):
                 validate_safe_jwxt_path(bad)
+
+    def test_parse_study_audit_html_and_compare_index(self) -> None:
+        audit_html = """
+        <table><tr><td>2024 计算机科学与技术 &nbsp;专业修读情况审核报告</td></tr></table>
+        <table class="layui-table">
+          <tr><th>课程属性</th><!-- <th>要求学分</th> --><th>应修学分</th><th>已修学分</th><th>正修读学分</th><!-- <th>还需学分</th> --></tr>
+          <tr><td>必修</td><!-- <td>0</td> --><td>0.0</td><td>90.5</td><td>17.5</td></tr>
+          <tr><td>总计</td><td>0.0</td><td>118.0</td><td>42.0</td></tr>
+        </table>
+        <table class="layui-table">
+          <tr><th>课程编号</th><th>课程名称</th><th>学分</th><th>课程类别</th><th>课程属性</th><th>总成绩</th><th>备注</th></tr>
+          <tr><td colspan="7">必修</td></tr>
+          <tr><td>0801142</td><td>数据结构</td><td>3.5</td><td>专业基础课</td><td>必修</td><td>92</td><td>&nbsp;</td></tr>
+          <tr><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr>
+        </table>
+        """
+        parsed = parse_study_audit_html(audit_html)
+        self.assertIn("计算机科学与技术", parsed["reportTitle"])
+        self.assertEqual(parsed["summaryColumns"], ["课程属性", "应修学分", "已修学分", "正修读学分"])
+        self.assertEqual(parsed["summaryCount"], 2)
+        self.assertEqual(parsed["summary"][0]["已修学分"], "90.5")
+        self.assertEqual(parsed["summary"][0]["正修读学分"], "17.5")
+        self.assertEqual(parsed["courseCount"], 1)
+        self.assertEqual(parsed["courses"][0]["课程名称"], "数据结构")
+        self.assertEqual(parsed["courses"][0]["分组"], "必修")
+
+        idx_html = """
+        <form id="Form1">
+          <td>修读方案：</td><td>2024 计算机科学与技术</td>
+          <input type="hidden" name="ndzydm" value="PLAN_ID_1"/>
+        </form>
+        <form id="Form2">
+          <select id="nj" name="nj"><option value="">-请选择-</option><option value="2025">2025</option><option value="2024">2024</option></select>
+          <select id="yxdm" name="yxdm"><option value="">-请选择-</option><option value="08">信息科学技术学院、人工智能学院</option></select>
+        </form>
+        """
+        meta = parse_audit_compare_index_html(idx_html)
+        self.assertEqual(meta["ownMajorId"], "PLAN_ID_1")
+        self.assertEqual(meta["ownPlan"], "2024 计算机科学与技术")
+        self.assertEqual(meta["grades"], ["2025", "2024"])
+        self.assertEqual(meta["colleges"], [{"code": "08", "name": "信息科学技术学院、人工智能学院"}])
+
+    def test_gbk_response_and_jwxt_rate_limit_logout_detection(self) -> None:
+        gbk_body = (
+            "<script language='javascript'>alert('温馨提示：由于您访问系统过于频繁，已被注销登录，请正常使用，勿频繁点击！');"
+            "top.location.href='https://uia.njfu.edu.cn/authserver/logout?service=https%3A%2F%2Fjwxt.njfu.edu.cn%2Fjsxsd'</script>"
+        ).encode("gbk")
+        resp = HttpResponse(
+            status=200,
+            url="https://jwxt.njfu.edu.cn/jsxsd/xsks/xsksap_list",
+            headers={"content-type": "text/html;charset=GBK"},
+            body=gbk_body,
+        )
+        self.assertIn("访问系统过于频繁", resp.text)
+
+        import http.cookiejar
+        from pathlib import Path
+        import tempfile
+        from unittest import mock
+        from njfu_mcp.auth import UiaAuthManager
+        from njfu_mcp.config import get_paths
+
+        with tempfile.TemporaryDirectory() as td:
+            jw = JwxtAdapter(UiaAuthManager(get_paths(Path(td))))
+            jar = http.cookiejar.CookieJar()
+            with mock.patch.object(jw, "request_raw", return_value=resp):
+                with self.assertRaises(RateLimitedError) as ctx:
+                    jw._raw_request(jar, "/jsxsd/xsks/xsksap_list", method="POST", form_data={})
+            self.assertFalse(ctx.exception.retryable)
+            self.assertIn("过于频繁", ctx.exception.message)
+
+    def test_schedule_extras_academic_warning_and_exam_affairs_parsers(self) -> None:
+        kb_html = """
+        <table id="timetable">
+          <tr><td>备注:</td><td colspan="7">网络工程与组网课程设计 张三 18周;</td></tr>
+        </table>
+        <table id="dataTables">
+          <tr><td colspan="9">无课表课程</td></tr>
+          <tr><td>序号</td><td>上课班级</td><td>课程编号</td><td>课程名称</td><td>授课教师</td><td>排课人数</td><td>选课人数</td><td>课程性质</td><td>课程属性</td></tr>
+          <tr><td>1</td><td>24508015班</td><td>S0801065</td><td>网络工程与组网课程设计</td><td>张三</td><td>25</td><td>28</td><td>集中实践课</td><td>必修</td></tr>
+        </table>
+        <table id="dataTables2">
+          <tr><td colspan="9">有课表课程</td></tr>
+          <tr><td>序号</td><td>上课班级</td><td>课程编号</td><td>课程名称</td><td>授课教师</td><td>排课人数</td><td>选课人数</td><td>课程性质</td><td>课程属性</td></tr>
+          <tr><td>1</td><td>24508015班</td><td>0801145</td><td>计算机网络</td><td>李四</td><td>95</td><td>94</td><td>专业基础课</td><td>必修</td></tr>
+        </table>
+        """
+        extras = parse_schedule_extras_html(kb_html)
+        self.assertEqual(extras["remarks"], ["网络工程与组网课程设计 张三 18周;"])
+        self.assertEqual(len(extras["unscheduledCourses"]), 1)
+        self.assertEqual(extras["unscheduledCourses"][0]["课程名称"], "网络工程与组网课程设计")
+        self.assertEqual(len(extras["courseRoster"]), 1)
+        txt = format_schedule_text([], None, unscheduled=extras["unscheduledCourses"], remarks=extras["remarks"])
+        self.assertIn("未排课 / 集中实践课程", txt)
+        self.assertIn("网络工程与组网课程设计", txt)
+
+        # 学业预警：无预警 & 有预警
+        clean_main = '<div id="light"><p><b>学业预警结果通知</b></p><p></p></div><script>function ckyjxx(xjyj04id){}</script>'
+        w0 = parse_academic_warning_main_html(clean_main)
+        self.assertFalse(w0["hasWarning"])
+        self.assertEqual(w0["warningIds"], [])
+
+        warn_main = '<div id="light"><p><b>学业预警结果通知</b></p><p>您有1门预警课程</p></div><a onclick="ckyjxx(\'YJ2026001\')">查看</a>'
+        w1 = parse_academic_warning_main_html(warn_main)
+        self.assertTrue(w1["hasWarning"])
+        self.assertEqual(w1["warningIds"], ["YJ2026001"])
+
+        # 考试事务：重修页面（含报名时间窗口与数据表）& 补考未开放页
+        retake_html = """
+        <div>可报课程列表 [ 报名时间 2026-11-06 12:00:00 至 2026-12-08 17:00:00 ]</div>
+        <table><tr><th>序号</th><th>课程名称</th><th>是否报名</th></tr><tr><td>1</td><td>高等数学A(1)</td><td>是</td></tr></table>
+        """
+        rt = parse_exam_affair_html(retake_html, kind="retake")
+        self.assertTrue(rt["open"])
+        self.assertIn("2026-11-06", rt["window"])
+        self.assertEqual(rt["count"], 1)
+        self.assertEqual(rt["items"][0]["课程名称"], "高等数学A(1)")
+
+        makeup_closed = "<div>补考报名 当前不在报名时间范围内或未启用报名！</div>"
+        mk = parse_exam_affair_html(makeup_closed, kind="makeup")
+        self.assertFalse(mk["open"])
+        self.assertEqual(mk["count"], 0)
 
 
 if __name__ == "__main__":

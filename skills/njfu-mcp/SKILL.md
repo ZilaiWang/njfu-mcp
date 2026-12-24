@@ -22,8 +22,8 @@ description: "校园生活与学习助手（南京林业大学/南林）。只�
 | 某班、某老师、某门课的课表 | `njfu_jw_lookup_schedule` | 按 `class` / `teacher` / `course` 查询 |
 | 哪有空教室 / 去哪自习 | `njfu_jw_calendar` → `njfu_jw_classrooms` | 同时传 `week`、`weekday`、`slot` 才能筛出空闲教室 |
 | 成绩、绩点、挂科、四六级、形势与政策、发展加分 | `njfu_jw_grades` | `kind` 可选 `course` / `level` / `recognition` / `policy` / `bonus` |
-| 什么时候考试、考场、座位号 | `njfu_jw_exams` | 自动拉取当学期全部考试批次 |
-| 学分够不够、培养方案、执行计划、学籍、选课结果、成绩单/在读证明 | `njfu_jw_plan` / `njfu_jw_profile` / `njfu_jw_selection` / `njfu_jw_certificates` | 均为只读查询 |
+| 什么时候考试、考场、座位号、补考/缓考/免听/重修状态 | `njfu_jw_exams` | 默认 `kind="schedule"` 查考试安排；查补考/缓考/免听/重修传 `kind="affairs"`（或单独传 `makeup`/`defer`/`exempt`/`retake`） |
+| 学分够不够、已修/正修读学分、转专业学分对比、学业预警、培养方案、执行计划、学籍、选课结果、成绩单/在读证明 | `njfu_jw_plan` / `njfu_jw_profile` / `njfu_jw_selection` / `njfu_jw_certificates` | 均为只读查询；`njfu_jw_plan` 支持按课程属性(`audit_attr`)、性质(`audit_nature`)、体系(`audit_system`)、跨专业对比(`audit_compare`)与学业预警(`academic_warning`) |
 | **请假 / 续假** | `njfu_zhxg_leave_apply` | 先 `dryRun=true` 核对并整理好请假单，用户确认后 `dryRun=false` 提交，并把审批状态和系统通知一起回复 |
 | 请假批了没、审批进度、请假通知 | `njfu_zhxg_leave_list` / `njfu_zhxg_leave_detail` / `njfu_zhxg_leave_notifications` | 审批意见、销假状态和系统通知一并展示 |
 | **销假 / 撤回 / 撤销 / 删草稿** | `njfu_zhxg_leave_list` → `njfu_zhxg_leave_action` | 先查出对应 `leaveId`，再经用户确认后执行 |

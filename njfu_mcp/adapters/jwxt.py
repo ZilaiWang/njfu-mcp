@@ -13,7 +13,7 @@ from typing import Any, Optional
 import urllib.parse
 
 from ..auth import JWXT_SERVICE, UiaAuthManager
-from ..errors import InvalidArgumentError, SchemaChangedError
+from ..errors import InvalidArgumentError, RateLimitedError, SchemaChangedError
 from ..http_client import HttpResponse
 from .base import CampusAdapter
 
@@ -44,11 +44,23 @@ DEFAULT_REL_ROUTES = {
     "exams_query": "/xsks/xsksap_query",
     "exams_sessions": "/xsks/xsksap_ksmc",
     "exams_list": "/xsks/xsksap_list",
+    "exam_makeup": "/kscj/bkbm_query",
+    "exam_defer_query": "/kscj/hksq_query",
+    "exam_defer_list": "/kscj/hksq_list",
+    "exam_exempt_query": "/kscj/xsmtsq_query",
+    "exam_exempt_list": "/kscj/xsmtsq_list",
+    "exam_retake": "/kscj/cxbmxk_query",
+    "academic_warning_detail": "/view/xsxj/xjyjkcxx.htmlx",
     "profile": "/grxx/xsxx",
     "plan_query": "/pyfa/pyfazd_query",
     "plan_list": "/pyfa/pyfa_query",
     "plan_completion": "/pyfa/topyfamx",
     "plan_progress": "/pyfa/pyfajc_query",
+    "audit_attr": "/xxwcqk/xxwcqkOnkcxz.do",
+    "audit_nature": "/xxwcqk/xxwcqkOnkclb.do",
+    "audit_system_index": "/xxwcqk/xxwcqk_idxOntx.do",
+    "audit_system_report": "/xxwcqk/xxwcqkOnkctx.do",
+    "audit_load_majors": "/xxwcqk/xxwcqk_loadNdzy.do",
     "preselect_query": "/xkgl/xsyxcx",
     "preselect_list": "/xkgl/loadYxxkList",
     "selected_query": "/xkgl/xsxkjgcx",
@@ -96,7 +108,12 @@ _UNAUTH_PAT = re.compile(
     r"用户没有登录|请先登录系统|type=[\"']password[\"']|请重新登录",
     re.I,
 )
+_JWXT_RATE_LIMIT_PAT = re.compile(
+    r"访问系统过于频繁|勿频繁点击|已被注销登录|uia\.njfu\.edu\.cn/authserver/logout",
+    re.I,
+)
 _FEATURE_CLOSED_PAT = re.compile(r"系统功能暂未开放|功能暂未开放|不在开放时间|暂未开启|尚未开放", re.I)
+_EXAMS_BATCH_INTERVAL_SECONDS = 0.8
 
 MASK_KEYS = (
     "身份证", "证件号", "考生号", "入学考号", "准考证",
@@ -346,6 +363,118 @@ def parse_schedule_html(html_text: str) -> list[dict[str, Any]]:
             )
     merged.sort(key=lambda x: (x["weekday"], x["classPeriod"], x["courseName"]))
     return merged
+
+
+def _parse_titled_table_by_id(html_text: str, table_id: str) -> list[dict[str, str]]:
+    """解析课表页下方带标题行的 dataTables / dataTables2（跳过首行标题，保留全部原始字段）。"""
+    m = re.search(rf'<table[^>]*id=["\']{re.escape(table_id)}["\'][^>]*>(.*?)</table>', html_text, re.S | re.I)
+    if not m:
+        return []
+    headers: list[str] = []
+    items: list[dict[str, str]] = []
+    for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", m.group(1), re.S | re.I):
+        cells = [clean_cell(c) for c in re.findall(r"<t[hd][^>]*>(.*?)</t[hd]>", tr, re.S | re.I)]
+        if not cells or not any(cells):
+            continue
+        if len(cells) == 1:
+            continue
+        if not headers:
+            headers = cells
+            continue
+        if len(cells) == 1 and any(k in cells[0] for k in EMPTY_TABLE_HINTS):
+            continue
+        row = {(headers[i] if i < len(headers) and headers[i] else f"col{i}"): val for i, val in enumerate(cells)}
+        items.append(row)
+    return items
+
+
+def parse_schedule_extras_html(html_text: str) -> dict[str, Any]:
+    """从学期理论课表 HTML 中提取未排课/集中实践课程（#dataTables）、备注栏及全部课程名册（#dataTables2）。"""
+    remarks: list[str] = []
+    m_tb = re.search(r'<table[^>]*id=["\']timetable["\'][^>]*>(.*?)</table>', html_text, re.S | re.I)
+    if m_tb:
+        for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", m_tb.group(1), re.S | re.I):
+            tds = [clean_cell(c) for c in re.findall(r"<t[hd][^>]*>(.*?)</t[hd]>", tr, re.S | re.I)]
+            if tds and re.match(r"^备注[:：]?$", tds[0]):
+                txt = " ".join(x for x in tds[1:] if x).strip()
+                if txt:
+                    remarks.append(txt)
+
+    unscheduled = _parse_titled_table_by_id(html_text, "dataTables")
+    roster = _parse_titled_table_by_id(html_text, "dataTables2")
+    return {
+        "remarks": remarks,
+        "unscheduledCourses": unscheduled,
+        "courseRoster": roster,
+    }
+
+
+def parse_academic_warning_main_html(html_text: str) -> dict[str, Any]:
+    """从教务主页 xsMainV.jsp 解析学业预警通知文案与详情弹窗 ID（xjyj04id）。"""
+    warning_ids: list[str] = []
+    for m in re.finditer(r"ckyjxx\(\s*['\"]([^'\"]+)['\"]\s*\)", html_text, re.I):
+        wid = m.group(1).strip()
+        if wid and wid not in warning_ids:
+            warning_ids.append(wid)
+
+    notices: list[str] = []
+    for div_id in ("light", "winpop"):
+        m = re.search(rf'<div[^>]*id=["\']{div_id}["\'][^>]*>(.*?)</div>', html_text, re.S | re.I)
+        if m:
+            txt = clean_cell(m.group(1))
+            cleaned = re.sub(r"学业预警结果通知", "", txt).strip()
+            if cleaned:
+                notices.append(cleaned)
+
+    has_warning = bool(warning_ids or notices)
+    return {
+        "hasWarning": has_warning,
+        "warningIds": warning_ids,
+        "notices": notices,
+    }
+
+
+def parse_exam_affair_html(html_text: str, *, kind: str) -> dict[str, Any]:
+    """解析补考/缓考/免听/重修页面：提取开放状态、时间窗口/提示文案与完整原始表格数据。"""
+    clean_html = re.sub(r"<!--.*?-->", "", html_text, flags=re.S)
+    text_plain = visible_text(clean_html, limit=800)
+
+    # 提取报名/申请时间窗口与提示语
+    window = ""
+    m_win = re.search(
+        r"(?:报名时间|申请时间为|时间范围[：:]?)\s*[:：]?\s*([0-9\-:\s]+(?:至|~|-)[0-9\-:\s]+)",
+        text_plain,
+    )
+    if m_win:
+        window = re.sub(r"\s+", " ", m_win.group(1)).strip()
+
+    closed_pat = re.compile(r"不在(?:报名|申请)时间范围内|未启用报名|暂未开放|尚未开放|已结束", re.I)
+    closed_m = closed_pat.search(text_plain)
+
+    notice_lines = []
+    for ln in text_plain.splitlines():
+        s = ln.strip()
+        if len(s) > 6 and any(k in s for k in ("报名时间", "申请时间", "不在", "未启用", "提示", "注意", "暂未开放")):
+            notice_lines.append(s)
+    notice = "；".join(dict.fromkeys(notice_lines))[:300]
+
+    cols: list[str] = []
+    items: list[dict[str, str]] = []
+    if "<th" in clean_html.lower():
+        try:
+            cols, items = parse_datalist_table(clean_html, table_id=None)
+        except SchemaChangedError:
+            pass
+
+    return {
+        "kind": kind,
+        "open": not bool(closed_m),
+        "window": window or None,
+        "notice": notice or None,
+        "columns": cols,
+        "count": len(items),
+        "items": items,
+    }
 
 
 def parse_datalist_table(html_text: str, table_id: Optional[str] = "dataList") -> tuple[list[str], list[dict[str, str]]]:
@@ -656,6 +785,92 @@ def parse_plan_completion_html(html_text: str) -> dict[str, Any]:
     }
 
 
+def parse_study_audit_html(html_text: str) -> dict[str, Any]:
+    """解析学习完成情况审核报告（按课程属性 / 按课程性质 / 按课程体系与跨专业对比），保留全部原始表格数据。"""
+    clean_html = re.sub(r"<!--.*?-->", "", html_text, flags=re.S)
+    tables = re.findall(r"<table[^>]*>(.*?)</table>", clean_html, re.S | re.I)
+    if len(tables) < 2:
+        raise SchemaChangedError("学习完成情况审核报告缺少预期数据表", system="jwxt")
+
+    title_cells = [clean_cell(c) for c in re.findall(r"<t[hd][^>]*>(.*?)</t[hd]>", tables[0], re.S | re.I)]
+    report_title = " ".join(c for c in title_cells if c)
+
+    def _extract_rows(table_html: str) -> list[list[str]]:
+        out: list[list[str]] = []
+        for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", table_html, re.S | re.I):
+            cells = [clean_cell(c) for c in re.findall(r"<t[hd][^>]*>(.*?)</t[hd]>", tr, re.S | re.I)]
+            if any(cells):
+                out.append(cells)
+        return out
+
+    # Table 1: 汇总学分表（保留全部原始列与原始行）
+    sum_rows = _extract_rows(tables[1])
+    sum_cols = sum_rows[0] if sum_rows else []
+    summary: list[dict[str, str]] = []
+    for row in sum_rows[1:]:
+        if len(row) == len(sum_cols):
+            summary.append({sum_cols[i]: row[i] for i in range(len(sum_cols))})
+        elif row:
+            summary.append({(sum_cols[i] if i < len(sum_cols) else f"col_{i}"): row[i] for i in range(len(row))})
+
+    # Table 2: 课程明细表（保留全部分组与原始行，跳过纯空占位行）
+    course_cols: list[str] = []
+    courses: list[dict[str, str]] = []
+    if len(tables) >= 3:
+        det_rows = _extract_rows(tables[2])
+        if det_rows:
+            course_cols = det_rows[0]
+            current_group = ""
+            for row in det_rows[1:]:
+                if len(row) == 1:
+                    current_group = row[0]
+                    continue
+                if len(row) >= len(course_cols):
+                    item = {course_cols[i]: row[i] for i in range(len(course_cols))}
+                else:
+                    item = {(course_cols[i] if i < len(course_cols) else f"col_{i}"): row[i] for i in range(len(row))}
+                if current_group:
+                    item["分组"] = current_group
+                courses.append(item)
+
+    return {
+        "reportTitle": report_title,
+        "summaryColumns": sum_cols,
+        "summaryCount": len(summary),
+        "summary": summary,
+        "courseColumns": course_cols,
+        "courseCount": len(courses),
+        "courses": courses,
+    }
+
+
+def parse_audit_compare_index_html(html_text: str) -> dict[str, Any]:
+    """解析学习完成情况（体系）入口页：提取本人修读方案 ndzydm 与可选年级/院系列表。"""
+    m_nd = re.search(r'name=["\']ndzydm["\'][^>]*value=["\']([^"\']+)["\']', html_text, re.I)
+    own_ndzydm = m_nd.group(1).strip() if m_nd else ""
+
+    m_plan = re.search(r"修读方案：\s*</td>\s*<td[^>]*>(.*?)</td>", html_text, re.S | re.I)
+    own_plan = clean_cell(m_plan.group(1)) if m_plan else ""
+
+    grades: list[str] = []
+    m_nj = re.search(r'<select[^>]*id=["\']nj["\'][^>]*>(.*?)</select>', html_text, re.S | re.I)
+    if m_nj:
+        for val in re.findall(r'<option[^>]*value=["\']([^"\']+)["\']', m_nj.group(1), re.I):
+            if val.strip():
+                grades.append(val.strip())
+
+    colleges: list[dict[str, str]] = []
+    m_yx = re.search(r'<select[^>]*id=["\']yxdm["\'][^>]*>(.*?)</select>', html_text, re.S | re.I)
+    if m_yx:
+        for val, lbl in re.findall(r'<option[^>]*value=["\']([^"\']+)["\'][^>]*>(.*?)</option>', m_yx.group(1), re.S | re.I):
+            v = val.strip()
+            name = clean_cell(lbl)
+            if v and name:
+                colleges.append({"code": v, "name": name})
+
+    return {"ownPlan": own_plan, "ownMajorId": own_ndzydm, "grades": grades, "colleges": colleges}
+
+
 def parse_certificates_html(html_text: str, *, mode: str) -> list[dict[str, str]]:
     """解析可信证明类型列表（mode='types'）或历史生成记录（mode='history'）。"""
     rows: list[dict[str, str]] = []
@@ -731,28 +946,49 @@ def visible_text(html_text: str, limit: int = 3500) -> str:
     return t[:limit] + ("\n…（已截断）" if len(t) > limit else "")
 
 
-def format_schedule_text(courses: list[dict[str, Any]], weeks: Optional[list[int]] = None) -> str:
-    if not courses:
-        return "（没有匹配的课程）"
-    by_day: dict[int, list[dict[str, Any]]] = defaultdict(list)
-    for c in courses:
-        by_day[int(c["weekday"])].append(c)
+def format_schedule_text(
+    courses: list[dict[str, Any]],
+    weeks: Optional[list[int]] = None,
+    *,
+    unscheduled: Optional[list[dict[str, str]]] = None,
+    remarks: Optional[list[str]] = None,
+) -> str:
     lines: list[str] = []
     if weeks:
         lines.append(f"（已筛选第 {','.join(str(w) for w in weeks)} 周）")
-    for d in sorted(by_day):
-        wd = WEEKDAYS[d - 1] if 1 <= d <= 7 else str(d)
-        lines.append(f"周{wd}：")
-        for c in sorted(by_day[d], key=lambda x: x["classPeriod"]):
-            ws = c.get("classWeek") or []
-            if len(ws) > 8:
-                w_txt = f"{ws[0]}-{ws[-1]}周等{len(ws)}周"
-            elif ws:
-                w_txt = f"{','.join(str(x) for x in ws)}周"
-            else:
-                w_txt = c.get("weekRaw") or "未标周次"
-            tail = " ".join(x for x in (c.get("teacherName"), c.get("classroom")) if x)
-            lines.append(f"  {c['classPeriod']}  {c['courseName']}  [{w_txt}]  {tail}".rstrip())
+    if courses:
+        by_day: dict[int, list[dict[str, Any]]] = defaultdict(list)
+        for c in courses:
+            by_day[int(c["weekday"])].append(c)
+        for d in sorted(by_day):
+            wd = WEEKDAYS[d - 1] if 1 <= d <= 7 else str(d)
+            lines.append(f"周{wd}：")
+            for c in sorted(by_day[d], key=lambda x: x["classPeriod"]):
+                ws = c.get("classWeek") or []
+                if len(ws) > 8:
+                    w_txt = f"{ws[0]}-{ws[-1]}周等{len(ws)}周"
+                elif ws:
+                    w_txt = f"{','.join(str(x) for x in ws)}周"
+                else:
+                    w_txt = c.get("weekRaw") or "未标周次"
+                tail = " ".join(x for x in (c.get("teacherName"), c.get("classroom")) if x)
+                lines.append(f"  {c['classPeriod']}  {c['courseName']}  [{w_txt}]  {tail}".rstrip())
+    else:
+        lines.append("（网格课表中没有匹配的课程）")
+
+    if unscheduled:
+        lines.append("未排课 / 集中实践课程：")
+        for u in unscheduled:
+            name = u.get("课程名称") or ""
+            code = u.get("课程编号") or ""
+            teacher = u.get("授课教师") or ""
+            attr = u.get("课程属性") or ""
+            parts = [p for p in (name, f"({code})" if code else "", teacher, attr) if p]
+            lines.append("  " + "  ".join(parts))
+    if remarks:
+        lines.append("课表备注：")
+        for rm in remarks:
+            lines.append(f"  {rm}")
     return "\n".join(lines)
 
 
@@ -820,7 +1056,20 @@ class JwxtAdapter(CampusAdapter):
             form_data=form_data,
             referer=referer or self._route("main"),
         )
-        return res.text
+        text = res.text
+        if _JWXT_RATE_LIMIT_PAT.search(text):
+            # 教务端已注销本次会话，清除失效的 jwxt 会话 Cookie，避免下次请求继续复用死会话
+            for ck in list(jar):
+                if JWXT_DOMAIN in (ck.domain or "") and ck.name in ("bzb_jsxsd", "JSESSIONID"):
+                    jar.clear(ck.domain, ck.path, ck.name)
+            raise RateLimitedError(
+                "教务系统提示访问过于频繁（已触发频率保护并注销当前教务会话），请稍候再试",
+                http_status=res.status,
+                system="jwxt",
+                retryable=False,
+                hint="教务系统对短时间内连续高频请求会主动限流并注销会话，请等待几秒后再查询（下次会自动重新换票）。",
+            )
+        return text
 
     def _detect_and_load_main(self, jar: http.cookiejar.CookieJar) -> tuple[str, list[dict[str, str]]]:
         candidates = (
@@ -903,11 +1152,31 @@ class JwxtAdapter(CampusAdapter):
             else:
                 html_text = self._raw_request(jar, path, method="GET")
             courses = parse_schedule_html(html_text)
+            extras = parse_schedule_extras_html(html_text)
             total = len(courses)
             if weeks:
                 want = set(weeks)
                 courses = [c for c in courses if any(w in want for w in c.get("classWeek") or [])]
-            extra = {"courses": courses} if fmt == "json" else {"text": format_schedule_text(courses, weeks)}
+            if fmt == "json":
+                extra: dict[str, Any] = {
+                    "courses": courses,
+                    "unscheduledCourses": extras["unscheduledCourses"],
+                    "unscheduledCount": len(extras["unscheduledCourses"]),
+                    "remarks": extras["remarks"],
+                    "courseRoster": extras["courseRoster"],
+                }
+            else:
+                extra = {
+                    "text": format_schedule_text(
+                        courses,
+                        weeks,
+                        unscheduled=extras["unscheduledCourses"],
+                        remarks=extras["remarks"],
+                    ),
+                    "unscheduledCourses": extras["unscheduledCourses"],
+                    "unscheduledCount": len(extras["unscheduledCourses"]),
+                    "remarks": extras["remarks"],
+                }
             return self.envelope(semester=semester or "current", count=len(courses), total=total, **extra)
 
         return self.authenticated(action)
@@ -1087,13 +1356,53 @@ class JwxtAdapter(CampusAdapter):
     def get_exams(
         self,
         *,
+        kind: str = "schedule",
         semester: Optional[str] = None,
         exam_name: str = "",
         term_type: str = "",
     ) -> dict[str, Any]:
+        valid_kinds = ("schedule", "makeup", "defer", "exempt", "retake", "affairs")
+        if kind not in valid_kinds:
+            raise InvalidArgumentError(f"kind 仅支持 {' / '.join(valid_kinds)}")
+
+        def _fetch_affair(jar: http.cookiejar.CookieJar, affair_kind: str, sem: str) -> dict[str, Any]:
+            if affair_kind == "makeup":
+                html_text = self._raw_request(jar, self._route("exam_makeup"), method="GET")
+            elif affair_kind == "defer":
+                html_text = self._raw_request(
+                    jar,
+                    self._route("exam_defer_list"),
+                    method="POST",
+                    form_data={"xnxqid": sem},
+                    referer=self._route("exam_defer_query"),
+                )
+            elif affair_kind == "exempt":
+                html_text = self._raw_request(
+                    jar,
+                    self._route("exam_exempt_list"),
+                    method="POST",
+                    form_data={"xnxqid": sem},
+                    referer=self._route("exam_exempt_query"),
+                )
+            else:  # retake
+                html_text = self._raw_request(jar, self._route("exam_retake"), method="GET")
+            return parse_exam_affair_html(html_text, kind=affair_kind)
+
         def action(jar: http.cookiejar.CookieJar) -> dict[str, Any]:
             self._ensure_prefix()
             sem = semester or self._infer_current_semester()
+
+            if kind in ("makeup", "defer", "exempt", "retake"):
+                return self.envelope(semester=sem, **_fetch_affair(jar, kind, sem))
+
+            if kind == "affairs":
+                summary: dict[str, Any] = {}
+                for idx, ak in enumerate(("makeup", "defer", "exempt", "retake")):
+                    if idx > 0:
+                        time.sleep(0.6)
+                    summary[ak] = _fetch_affair(jar, ak, sem)
+                return self.envelope(kind=kind, semester=sem, affairs=summary)
+
             xqlb = TERM_TYPE_MAP.get(term_type.strip(), "")
 
             # 1. 先查该学期的全部考试场次（否则 kw0401id 为空永远返回 0 条）
@@ -1107,12 +1416,16 @@ class JwxtAdapter(CampusAdapter):
             sessions: list[dict[str, str]] = []
             try:
                 parsed = json.loads(sess_raw)
-                if isinstance(parsed, list):
-                    for s in parsed:
-                        if isinstance(s, dict) and s.get("kw0401id"):
-                            sessions.append({"id": str(s["kw0401id"]), "name": str(s.get("ksmc") or "")})
-            except json.JSONDecodeError:
-                pass
+            except json.JSONDecodeError as e:
+                raise SchemaChangedError(
+                    "教务考试批次接口未返回合法 JSON",
+                    system="jwxt",
+                    detail=sess_raw[:200],
+                ) from e
+            if isinstance(parsed, list):
+                for s in parsed:
+                    if isinstance(s, dict) and s.get("kw0401id"):
+                        sessions.append({"id": str(s["kw0401id"]), "name": str(s.get("ksmc") or "")})
 
             targets = sessions
             if exam_name.strip():
@@ -1121,7 +1434,10 @@ class JwxtAdapter(CampusAdapter):
 
             all_items: list[dict[str, str]] = []
             cols: list[str] = []
-            for sess in targets[:12]:
+            for idx, sess in enumerate(targets[:12]):
+                # 多批次连续 POST 时放慢节奏，避免触发南林强智教务短窗频率注销
+                if idx > 0:
+                    time.sleep(_EXAMS_BATCH_INTERVAL_SECONDS)
                 html_text = self._raw_request(
                     jar,
                     self._route("exams_list"),
@@ -1155,6 +1471,10 @@ class JwxtAdapter(CampusAdapter):
         years: int = 4,
         start_year: Optional[int] = None,
         detail: bool = False,
+        grade: str = "",
+        college: str = "",
+        major: str = "",
+        major_id: str = "",
     ) -> dict[str, Any]:
         def action(jar: http.cookiejar.CookieJar) -> dict[str, Any]:
             self._ensure_prefix()
@@ -1168,8 +1488,203 @@ class JwxtAdapter(CampusAdapter):
                 cols, items = parse_datalist_table(html_text, table_id="dataList")
                 return self.envelope(kind=kind, count=len(items), columns=cols, items=items)
 
+            if kind == "audit_attr":
+                html_text = self._raw_request(jar, self._route("audit_attr"), method="GET")
+                parsed = parse_study_audit_html(html_text)
+                return self.envelope(kind=kind, **parsed)
+
+            if kind == "audit_nature":
+                html_text = self._raw_request(jar, self._route("audit_nature"), method="GET")
+                parsed = parse_study_audit_html(html_text)
+                return self.envelope(kind=kind, **parsed)
+
+            if kind in ("audit_system", "audit_compare"):
+                idx_path = self._route("audit_system_index")
+                idx_html = self._raw_request(jar, idx_path, method="GET")
+                meta = parse_audit_compare_index_html(idx_html)
+
+                nj_s = (grade or "").strip()
+                col_s = (college or "").strip()
+                maj_s = (major or "").strip()
+                mid_s = (major_id or "").strip()
+                want_compare = kind == "audit_compare" or bool(nj_s or col_s or maj_s or mid_s)
+
+                if not want_compare:
+                    if not meta["ownMajorId"]:
+                        raise SchemaChangedError("学习完成情况（体系）入口页未找到本人修读方案 ID", system="jwxt")
+                    rep_html = self._raw_request(
+                        jar,
+                        self._route("audit_system_report"),
+                        method="POST",
+                        form_data={"ndzydm": meta["ownMajorId"], "jx0301zxjhid": ""},
+                        referer=idx_path,
+                    )
+                    parsed = parse_study_audit_html(rep_html)
+                    return self.envelope(kind=kind, ownPlan=meta["ownPlan"], **parsed)
+
+                # 跨专业对比：解析院系与目标专业 ID（支持模糊名称或直接传代码/majorId）
+                matched_college: Optional[dict[str, str]] = None
+                if col_s:
+                    matched_college = next(
+                        (c for c in meta["colleges"] if c["code"] == col_s or col_s in c["name"]),
+                        None,
+                    )
+                    if not matched_college:
+                        return self.envelope(
+                            kind=kind,
+                            matched=False,
+                            ownPlan=meta["ownPlan"],
+                            message=f"未匹配到院系「{col_s}」，请从 colleges 中选择",
+                            grades=meta["grades"],
+                            colleges=meta["colleges"],
+                        )
+
+                # 若未提供年级或院系且未直接传 majorId，返回完整可选年级与院系列表
+                if not mid_s and (not nj_s or not matched_college):
+                    return self.envelope(
+                        kind=kind,
+                        matched=False,
+                        ownPlan=meta["ownPlan"],
+                        message="跨专业对比需提供 grade（年级）与 college（院系名称或代码），可再指定 major（专业名）或先查询该院系专业列表",
+                        grades=meta["grades"],
+                        colleges=meta["colleges"],
+                    )
+
+                majors_list: list[dict[str, Any]] = []
+                if nj_s and matched_college:
+                    raw_maj = self._raw_request(
+                        jar,
+                        self._route("audit_load_majors"),
+                        method="POST",
+                        form_data={"nj": nj_s, "yxdm": matched_college["code"]},
+                        referer=idx_path,
+                    )
+                    try:
+                        maj_data = json.loads(raw_maj)
+                    except json.JSONDecodeError as e:
+                        raise SchemaChangedError("跨专业对比专业列表接口未返回 JSON", system="jwxt") from e
+                    if isinstance(maj_data, list):
+                        majors_list = [
+                            {
+                                "majorId": str(m.get("jx01ndid") or ""),
+                                "majorCode": str(m.get("zyh") or ""),
+                                "majorName": str(m.get("zy_mc") or ""),
+                                "grade": str(m.get("ksnd") or nj_s),
+                                "collegeCode": str(m.get("xx0301id") or matched_college["code"]),
+                            }
+                            for m in maj_data
+                            if isinstance(m, dict)
+                        ]
+
+                target_major: Optional[dict[str, Any]] = None
+                if mid_s:
+                    target_major = next((m for m in majors_list if m["majorId"] == mid_s), {"majorId": mid_s, "majorName": maj_s or mid_s})
+                elif maj_s:
+                    exact = [m for m in majors_list if m["majorName"] == maj_s]
+                    fuzzy = [m for m in majors_list if maj_s in m["majorName"] or m["majorCode"] == maj_s]
+                    hits = exact or fuzzy
+                    if len(hits) == 1:
+                        target_major = hits[0]
+                    elif len(hits) > 1:
+                        return self.envelope(
+                            kind=kind,
+                            matched=False,
+                            ownPlan=meta["ownPlan"],
+                            grade=nj_s,
+                            college=matched_college,
+                            message=f"关键词「{maj_s}」匹配到多个专业，请指定更准确的专业名称或 majorId",
+                            majors=hits,
+                        )
+                    else:
+                        return self.envelope(
+                            kind=kind,
+                            matched=False,
+                            ownPlan=meta["ownPlan"],
+                            grade=nj_s,
+                            college=matched_college,
+                            message=f"未在该院系找到专业「{maj_s}」，请从 majors 中选择",
+                            majors=majors_list,
+                        )
+                else:
+                    return self.envelope(
+                        kind=kind,
+                        matched=False,
+                        ownPlan=meta["ownPlan"],
+                        grade=nj_s,
+                        college=matched_college,
+                        majors=majors_list,
+                        message="已列出该年级院系下全部专业，请传入 major 或 majorId 获取跨专业修读对比报告",
+                    )
+
+                rep_html = self._raw_request(
+                    jar,
+                    self._route("audit_system_report"),
+                    method="POST",
+                    form_data={
+                        "nj": nj_s,
+                        "yxdm": matched_college["code"] if matched_college else "",
+                        "tzydm": target_major["majorId"],
+                    },
+                    referer=idx_path,
+                )
+                parsed = parse_study_audit_html(rep_html)
+                return self.envelope(
+                    kind=kind,
+                    matched=True,
+                    ownPlan=meta["ownPlan"],
+                    comparedTarget={
+                        "grade": nj_s,
+                        "college": matched_college,
+                        "major": target_major,
+                    },
+                    **parsed,
+                )
+
+            if kind == "academic_warning":
+                main_html = self._raw_request(jar, self._route("main"), method="GET")
+                meta = parse_academic_warning_main_html(main_html)
+                details: list[dict[str, Any]] = []
+                for idx, wid in enumerate(meta["warningIds"][:10]):
+                    if idx > 0:
+                        time.sleep(0.5)
+                    det_html = self._raw_request(
+                        jar,
+                        f"{self._route('academic_warning_detail')}?xjyj04id={urllib.parse.quote(wid, safe='')}",
+                        method="GET",
+                        referer=self._route("main"),
+                    )
+                    if _FEATURE_CLOSED_PAT.search(det_html):
+                        details.append({"warningId": wid, "available": False, "notice": visible_text(det_html, limit=200)})
+                        continue
+                    cols, items = [], []
+                    if "<th" in det_html.lower():
+                        try:
+                            cols, items = parse_datalist_table(det_html, table_id=None)
+                        except SchemaChangedError:
+                            pass
+                    details.append(
+                        {
+                            "warningId": wid,
+                            "available": True,
+                            "columns": cols,
+                            "count": len(items),
+                            "items": items,
+                            "text": visible_text(det_html, limit=1500) if not items else "",
+                        }
+                    )
+                return self.envelope(
+                    kind=kind,
+                    hasWarning=meta["hasWarning"],
+                    warningIds=meta["warningIds"],
+                    notices=meta["notices"],
+                    details=details,
+                    message="当前无学业预警通知" if not meta["hasWarning"] else f"发现 {len(meta['warningIds']) or len(meta['notices'])} 条学业预警信息",
+                )
+
             if kind != "execution":
-                raise InvalidArgumentError("kind 仅支持 execution / completion / progress")
+                raise InvalidArgumentError(
+                    "kind 仅支持 execution / completion / progress / audit_attr / audit_nature / audit_system / audit_compare / academic_warning"
+                )
 
             html_text = self._raw_request(
                 jar,

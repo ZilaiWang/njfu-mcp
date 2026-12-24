@@ -14,7 +14,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from .errors import IntranetRequiredError, MaintenanceError, NetworkError
+from .errors import IntranetRequiredError, MaintenanceError, NetworkError, RateLimitedError
 
 USER_AGENT = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -79,6 +79,16 @@ class HttpResponse:
 
     @property
     def text(self) -> str:
+        ct = self.headers.get("content-type", "")
+        m = re.search(r"charset\s*=\s*([A-Za-z0-9_-]+)", ct, re.I)
+        if m:
+            enc = m.group(1).lower()
+            if enc in ("gbk", "gb2312", "gb18030"):
+                return self.body.decode("gb18030", "replace")
+            try:
+                return self.body.decode(enc, "replace")
+            except LookupError:
+                pass
         return self.body.decode("utf-8", "replace")
 
 
@@ -156,10 +166,19 @@ def fetch_url(
             body = e.read()
         except Exception:
             pass
+        err_res = HttpResponse(status=e.code, url=getattr(e, "url", target_url), headers=headers, body=body)
         if allow_redirect_codes and e.code in (301, 302, 303, 307, 308):
-            return HttpResponse(status=e.code, url=getattr(e, "url", target_url), headers=headers, body=body)
-        text = body.decode("utf-8", "replace")
-        if e.code in (500, 502, 503, 504, 429):
+            return err_res
+        text = err_res.text
+        if e.code == 429:
+            raise RateLimitedError(
+                f"{system} 返回 HTTP 429（请求过于频繁）",
+                http_status=429,
+                system=system,
+                retryable=False,
+                detail=text[:300],
+            ) from e
+        if e.code in (500, 502, 503, 504):
             raise MaintenanceError(
                 f"{system} 返回 HTTP {e.code}（疑似维护或过载）",
                 http_status=e.code,
@@ -173,7 +192,7 @@ def fetch_url(
                 http_status=e.code,
                 system=system,
             ) from e
-        return HttpResponse(status=e.code, url=getattr(e, "url", target_url), headers=headers, body=body)
+        return err_res
     except (urllib.error.URLError, ssl.SSLError, TimeoutError, socket.timeout, ConnectionError, OSError) as e:
         reason = getattr(e, "reason", None) or e
         if intranet_hint:

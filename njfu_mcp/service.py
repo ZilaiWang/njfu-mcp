@@ -119,8 +119,8 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "njfu_jw_schedule",
-        "title": "个人学期课表",
-        "description": "只读查询个人学期理论课表（含精确节次与单双周）。",
+        "title": "个人学期课表（含未排课与集中实践）",
+        "description": "只读查询个人学期理论课表（含精确节次与单双周），同时返回未排课/集中实践课程（如课程设计、军事技能、线上公选课）、课表备注与完整课程名册。",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -201,18 +201,23 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "njfu_jw_exams",
-        "title": "考试安排查询",
-        "description": "只读查询考试安排：自动拉取该学期全部考试批次并返回考试时间、考场与座位号。",
+        "title": "考试安排与考试事务查询（补考 / 缓考 / 免听 / 重修）",
+        "description": "只读查询考试安排与考试事务原始数据：schedule=考试安排(默认，自动汇总学期全部考试批次与考场座位号) / makeup=补考报名 / defer=缓考申请 / exempt=免听申请 / retake=重修报名选课 / affairs=一键汇总补考·缓考·免听·重修全部 4 项状态。",
         "inputSchema": {
             "type": "object",
             "properties": {
+                "kind": {
+                    "type": "string",
+                    "enum": ["schedule", "makeup", "defer", "exempt", "retake", "affairs"],
+                    "description": "查询类别，默认 schedule。",
+                },
                 "semester": {"type": "string", "pattern": SEMESTER_RE, "description": "学年学期，省略按当前学期。"},
-                "examName": {"type": "string", "maxLength": 80, "description": "可选：考试批次关键词（如 期末、新庄、补考）。"},
-                "termType": {"type": "string", "enum": ["期初", "期中", "期末", "1", "2", "3"], "description": "可选：学期类别。"},
+                "examName": {"type": "string", "maxLength": 80, "description": "可选：考试批次关键词如 期末、新庄、补考（仅 schedule）。"},
+                "termType": {"type": "string", "enum": ["期初", "期中", "期末", "1", "2", "3"], "description": "可选：学期类别（仅 schedule）。"},
             },
             "additionalProperties": False,
         },
-        "annotations": {"title": "考试安排查询", **READ_ONLY_ANNOTATIONS},
+        "annotations": {"title": "考试安排与考试事务查询（补考 / 缓考 / 免听 / 重修）", **READ_ONLY_ANNOTATIONS},
     },
     {
         "name": "njfu_jw_profile",
@@ -223,24 +228,28 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "njfu_jw_plan",
-        "title": "培养方案 / 执行计划 / 教学进程",
-        "description": "只读查询培养管理数据：execution=执行计划(默认) / completion=培养方案及完成情况(应修与已修学分) / progress=教学进程。",
+        "title": "培养方案 / 执行计划 / 学习完成情况审核报告 / 学业预警",
+        "description": "只读查询培养管理与学习完成情况原始数据：execution=执行计划(默认) / completion=培养方案及完成情况 / progress=教学进程 / audit_attr=学习完成情况(按课程属性：必修·选修·公选已修与正修读学分) / audit_nature=学习完成情况(按课程性质) / audit_system=学习完成情况(按课程体系：要求·已修·正修读·还需学分) / audit_compare=跨专业修读完成情况对比 / academic_warning=学业预警通知与预警课程查询。",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "kind": {
                     "type": "string",
-                    "enum": ["execution", "completion", "progress"],
+                    "enum": ["execution", "completion", "progress", "audit_attr", "audit_nature", "audit_system", "audit_compare", "academic_warning"],
                     "description": "查询类别，默认 execution。",
                 },
                 "semester": {"type": "string", "pattern": SEMESTER_RE, "description": "单学期过滤（仅 execution）。"},
                 "years": {"type": "integer", "minimum": 1, "maximum": 8, "description": "学年数，默认 4（仅 execution）。"},
                 "startYear": {"type": "integer", "minimum": 2000, "maximum": 2100, "description": "起始学年（仅 execution）。"},
                 "detail": {"type": "boolean", "description": "是否返回学时/考核方式/开课单位（仅 execution）。"},
+                "grade": {"type": "string", "pattern": r"^\d{4}$", "description": "对比目标年级如 2024（仅 audit_system / audit_compare）。"},
+                "college": {"type": "string", "maxLength": 60, "description": "对比目标院系名称关键词或代码如 信息 / 08（仅 audit_system / audit_compare）。"},
+                "major": {"type": "string", "maxLength": 60, "description": "对比目标专业名称关键词如 人工智能（仅 audit_system / audit_compare）。"},
+                "majorId": {"type": "string", "maxLength": 64, "description": "可选：目标专业 jx01ndid（仅 audit_system / audit_compare）。"},
             },
             "additionalProperties": False,
         },
-        "annotations": {"title": "培养方案 / 执行计划 / 教学进程", **READ_ONLY_ANNOTATIONS},
+        "annotations": {"title": "培养方案 / 执行计划 / 学习完成情况审核报告", **READ_ONLY_ANNOTATIONS},
     },
     {
         "name": "njfu_jw_selection",
@@ -987,6 +996,7 @@ class CampusService:
 
     def _tool_jw_exams(self, args: dict[str, Any]) -> dict[str, Any]:
         return self.jwxt.get_exams(
+            kind=args.get("kind") or "schedule",
             semester=args.get("semester"),
             exam_name=args.get("examName") or "",
             term_type=args.get("termType") or "",
@@ -1002,6 +1012,10 @@ class CampusService:
             years=int(args.get("years") or 4),
             start_year=args.get("startYear"),
             detail=bool(args.get("detail")),
+            grade=args.get("grade") or "",
+            college=args.get("college") or "",
+            major=args.get("major") or "",
+            major_id=args.get("majorId") or "",
         )
 
     def _tool_jw_selection(self, args: dict[str, Any]) -> dict[str, Any]:

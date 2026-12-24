@@ -1063,10 +1063,12 @@ class LibseatAdapter(CampusAdapter):
         lim = max(1, min(int(limit or 50), 200))
 
         def _do(jar: http.cookiejar.CookieJar) -> dict[str, Any]:
-            # 1) 信用分（单次轻量 GET，失败不阻塞主流程）
+            # 1) 信用分（单次轻量 GET，非认证/限流异常不阻塞主流程）
             try:
                 credit_raw = self._api_json(jar, "/creditPunishRec/surPlus")
                 credit = _parse_credit(credit_raw)
+            except (AuthExpiredError, RateLimitedError):
+                raise
             except Exception:
                 credit = {"score": None, "maxScore": None}
 
@@ -1075,6 +1077,8 @@ class LibseatAdapter(CampusAdapter):
             first_page_records: list[dict[str, Any]] = []
             max_pages = 5 if include_stats else 1
             for p_idx in range(1, max_pages + 1):
+                if p_idx > 1:
+                    time.sleep(0.5)
                 cur_page = pg if not include_stats else p_idx
                 cur_size = lim if not include_stats else 100
                 resv_raw = self._api_json(
