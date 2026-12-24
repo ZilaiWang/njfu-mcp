@@ -1,4 +1,4 @@
-# `njfu-mcp` 全部 36 个工具参数速查
+# `njfu-mcp` 全部 38 个工具参数速查
 
 标 `*` 表示必填参数；所有日期格式为 `YYYY-MM-DD`，日期时间格式为 `YYYY-MM-DD HH:MM`，学年学期格式为 `YYYY-YYYY-[1|2|3]`（例如 `2026-2027-1`）。
 
@@ -77,3 +77,10 @@
 | `njfu_bus_schedules` | `mode(regular\|friday_free)`, `date(str)`, `direction(新庄到白马\|白马到新庄)` | 双向可约发车时间；`mode=friday_free` 同时返回周五免费班车全部座位号 |
 | `njfu_bus_records` | `scope(all\|regular\|friday_free\|todo\|start\|handle\|cc)`, `page(int)`, `limit(int)`, `instanceId(str)` | 预约记录与流程待办/我发起/我处理/抄送；传 `instanceId` 查审批流日志 |
 | `njfu_bus_action` | `action*(book_regular\|book_friday_free\|cancel)`, `date(str)`, `direction(新庄到白马\|白马到新庄)`, `departureTime(str)`, `phone(str)`, `seatNo(str)`, `reason(str)`, `feedback(str)`, `recordId(str)`, `mode(regular\|friday_free)`, `dryRun(bool=true)` | 常规预约、周五免费预约（含选座与审批流）或取消预约；默认 `dryRun=true` |
+
+## 9. 图书馆座位只读查询与学习时长统计（2 个，经 WebVPN 校内外通用）
+
+| 工具名 | 参数 | 说明 |
+| :--- | :--- | :--- |
+| `njfu_seat_rooms` | `floor(str)`, `roomName(str)`, `date(str)`, `seatName(str)`, `preference(str)`, `startTime(HH:MM)`, `endTime(HH:MM)`, `onlyAvailable(bool)`, `limit(int)` | 默认查全馆 8 层及各阅览区实时余座；指定 `floor`/`roomName` 并传位置偏好（靠窗/南侧靠窗/北侧靠窗/西侧靠窗/东侧靠窗/角落/安静/中部）、座位号或时段时，返回对应空座与空闲时段（仅只读查询） |
+| `njfu_seat_status` | `dateFrom(str)`, `dateTo(str)`, `includeStats(bool=true)`, `deductTempLeave(bool=false)`, `page(int)`, `limit(int)` | 查询信用分、当前有效预约、历史记录及区间学习时长统计（总小时数、打卡天数、最长连续天数、按日/周/月/区域分布）；传 `deductTempLeave=true` 时温和限频核对操作流水扣除成对暂离（单次最多新查 10 条并本地缓存） |

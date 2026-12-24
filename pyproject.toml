@@ -7,13 +7,13 @@ name = "njfu-mcp"
 version = "0.1.0"
 description = "南京林业大学 MCP 服务器（纯 Python 标准库，零依赖，支持任意标准 MCP AI 客户端）"
 readme = "README.md"
-license = { text = "MIT" }
+license = { file = "LICENSE" }
 requires-python = ">=3.9"
 keywords = ["mcp", "model-context-protocol", "njfu", "campus", "jwxt"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Education",
-    "License :: OSI Approved :: MIT License",
+    "License :: Other/Proprietary License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.9",

@@ -50,6 +50,8 @@ EXPECTED_TOOLS = sorted(
         "njfu_bus_schedules",
         "njfu_bus_records",
         "njfu_bus_action",
+        "njfu_seat_status",
+        "njfu_seat_rooms",
     ]
 )
 
@@ -208,6 +210,10 @@ class TestMcpServerStdio(unittest.TestCase):
                 ("njfu_jw_page", {"path": "/jsxsd/xspj/evaluate"}),
                 ("njfu_jw_page", {"path": "/jsxsd/kscj/../etc"}),
                 ("njfu_status", {"probe": "yes"}),
+                ("njfu_seat_status", {"dateFrom": "2026-12-20", "dateTo": "2026-12-10"}),
+                ("njfu_seat_status", {"deductTempLeave": "yes"}),
+                ("njfu_seat_rooms", {"startTime": "09:00"}),
+                ("njfu_seat_rooms", {"startTime": "12:00", "endTime": "09:00"}),
             ]
             for name, args in cases:
                 resp = c.call(name, args)

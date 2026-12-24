@@ -7,6 +7,7 @@ from .ehall import EhallAdapter
 from .icard import IcardAdapter
 from .jwxt import JwxtAdapter
 from .library import LibraryAdapter
+from .libseat import LibseatAdapter
 from .zhxg import ZhxgAdapter
 
 __all__ = [
@@ -15,6 +16,7 @@ __all__ = [
     "EhallAdapter",
     "ZhxgAdapter",
     "LibraryAdapter",
+    "LibseatAdapter",
     "IcardAdapter",
     "BadmintonAdapter",
     "BusAdapter",

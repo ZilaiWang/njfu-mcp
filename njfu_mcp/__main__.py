@@ -59,6 +59,8 @@ def _run_discover(svc: CampusService) -> int:
         ("badminton_grid", "njfu_badminton_grid", {}),
         ("bus_schedules", "njfu_bus_schedules", {}),
         ("bus_records", "njfu_bus_records", {"scope": "all"}),
+        ("seat_status", "njfu_seat_status", {}),
+        ("seat_rooms", "njfu_seat_rooms", {}),
     ]
 
     any_failed = False

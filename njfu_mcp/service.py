@@ -14,6 +14,7 @@ from .adapters.ehall import EhallAdapter
 from .adapters.icard import IcardAdapter
 from .adapters.jwxt import CLASSROOM_SLOTS, JwxtAdapter, validate_safe_jwxt_path
 from .adapters.library import LibraryAdapter
+from .adapters.libseat import LibseatAdapter
 from .adapters.zhxg import ZhxgAdapter
 from .auth import EHALL_SERVICE, JWXT_SERVICE, UiaAuthManager, ZHXG_SERVICE
 from .config import ConfigPaths, get_paths, inspect_local_status
@@ -21,6 +22,7 @@ from .errors import InvalidArgumentError
 
 SEMESTER_RE = r"^\d{4}-\d{4}-[123]$"
 DATE_RE = r"^\d{4}-\d{2}-\d{2}$"
+TIME_RE = r"^\d{2}:\d{2}$"
 DATETIME_RE = r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$"
 CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 
@@ -670,6 +672,45 @@ TOOLS: list[dict[str, Any]] = [
         },
         "annotations": {"title": "白马班车预约 / 周五免费预约 / 取消", **WRITE_ACT_ANNOTATIONS},
     },
+    {
+        "name": "njfu_seat_status",
+        "title": "图书馆学习时长与预约状态统计",
+        "description": "经官方 WebVPN 只读查询本人图书馆信用分、当前有效预约、历史记录及区间学习时长统计（总小时数、有效次数、打卡天数、最长连续天数、按日/周/月/区域分布）。默认快速统计不发额外明细请求；传入 deductTempLeave=true 时可温和限频核对操作流水扣除成对暂离时长（已核对记录自动本地缓存，单次最多新查 10 条）。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "dateFrom": {"type": "string", "pattern": DATE_RE, "description": "统计起始日期 YYYY-MM-DD，默认近 90 天。"},
+                "dateTo": {"type": "string", "pattern": DATE_RE, "description": "统计截止日期 YYYY-MM-DD，默认今天。"},
+                "includeStats": {"type": "boolean", "description": "是否返回学习时长汇总统计（studyStats），默认 true。"},
+                "deductTempLeave": {"type": "boolean", "description": "是否核对操作流水扣除成对暂离时长（默认 false；开启后单次最多新查 10 条未缓存记录以控制访问频率）。"},
+                "page": {"type": "integer", "minimum": 1, "maximum": 50, "description": "历史记录页码，默认 1。"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 200, "description": "每页返回条数，默认 50。"},
+            },
+            "additionalProperties": False,
+        },
+        "annotations": {"title": "图书馆学习时长与预约状态统计", **READ_ONLY_ANNOTATIONS},
+    },
+    {
+        "name": "njfu_seat_rooms",
+        "title": "图书馆座位与余座查询",
+        "description": "经官方 WebVPN 只读查询图书馆各楼层与阅览区实时余座；传入 floor/roomName 与位置偏好（如 靠窗/南侧靠窗/北侧靠窗/角落/安静/中部）、座位号或起止时间时，可进一步查看具体空闲座位与空闲时段（仅查询，不支持选座或预约）。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "floor": {"type": "string", "maxLength": 40, "description": "可选：楼层关键词（如 二层 / 三楼夹层 / 七层）。"},
+                "roomName": {"type": "string", "maxLength": 40, "description": "可选：阅览区名称关键词（如 二层A区 / 七层北侧 / 七层南侧）。"},
+                "date": {"type": "string", "pattern": DATE_RE, "description": "可选：查询日期 YYYY-MM-DD，默认今天。"},
+                "seatName": {"type": "string", "maxLength": 40, "description": "可选：座位号关键词（如 7F-A001）。"},
+                "preference": {"type": "string", "maxLength": 40, "description": "可选：位置偏好（靠窗 / 南侧靠窗 / 北侧靠窗 / 西侧靠窗 / 东侧靠窗 / 角落 / 安静 / 中部）。"},
+                "startTime": {"type": "string", "pattern": TIME_RE, "description": "可选：期望开始时间 HH:MM（须与 endTime 同传）。"},
+                "endTime": {"type": "string", "pattern": TIME_RE, "description": "可选：期望结束时间 HH:MM（须与 startTime 同传）。"},
+                "onlyAvailable": {"type": "boolean", "description": "查询具体座位时是否仅返回可用座位，默认 false。"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 200, "description": "查询具体座位时最多返回座位数，默认 40。"},
+            },
+            "additionalProperties": False,
+        },
+        "annotations": {"title": "图书馆座位与余座查询", **READ_ONLY_ANNOTATIONS},
+    },
 ]
 
 TOOL_BY_NAME: dict[str, dict[str, Any]] = {t["name"]: t for t in TOOLS}
@@ -767,6 +808,11 @@ def validate_tool_args(tool: dict[str, Any], args: Any) -> dict[str, Any]:
             raise InvalidArgumentError("action=book_friday_free 时必须提供 seatNo 与 reason")
         if act == "cancel" and not str(args.get("recordId") or "").strip():
             raise InvalidArgumentError("action=cancel 时必须提供 recordId")
+    elif name == "njfu_seat_rooms":
+        has_s = bool(args.get("startTime"))
+        has_e = bool(args.get("endTime"))
+        if has_s != has_e:
+            raise InvalidArgumentError("startTime 与 endTime 必须同时提供或同时省略")
 
     return args
 
@@ -786,6 +832,7 @@ class CampusService:
         icard: Optional[IcardAdapter] = None,
         badminton: Optional[BadmintonAdapter] = None,
         bus: Optional[BusAdapter] = None,
+        libseat: Optional[LibseatAdapter] = None,
     ) -> None:
         self.paths = paths or get_paths()
         self.auth = auth or UiaAuthManager(self.paths)
@@ -796,6 +843,7 @@ class CampusService:
         self.icard = icard or IcardAdapter(self.auth)
         self.badminton = badminton or BadmintonAdapter(self.auth)
         self.bus = bus or BusAdapter(self.auth)
+        self.libseat = libseat or LibseatAdapter(self.auth)
         self._dispatch: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
             "njfu_status": self._tool_status,
             "njfu_login_begin": self._tool_login_begin,
@@ -833,6 +881,8 @@ class CampusService:
             "njfu_bus_schedules": self._tool_bus_schedules,
             "njfu_bus_records": self._tool_bus_records,
             "njfu_bus_action": self._tool_bus_action,
+            "njfu_seat_status": self._tool_seat_status,
+            "njfu_seat_rooms": self._tool_seat_rooms,
         }
 
     def list_tools(self) -> list[dict[str, Any]]:
@@ -1131,4 +1181,27 @@ class CampusService:
             record_id=args.get("recordId") or "",
             mode=args.get("mode") or "regular",
             dry_run=True if args.get("dryRun") is None else bool(args.get("dryRun")),
+        )
+
+    def _tool_seat_status(self, args: dict[str, Any]) -> dict[str, Any]:
+        return self.libseat.get_status(
+            date_from=args.get("dateFrom") or "",
+            date_to=args.get("dateTo") or "",
+            include_stats=True if args.get("includeStats") is None else bool(args.get("includeStats")),
+            deduct_temp_leave=bool(args.get("deductTempLeave")),
+            page=int(args.get("page") or 1),
+            limit=int(args.get("limit") or 50),
+        )
+
+    def _tool_seat_rooms(self, args: dict[str, Any]) -> dict[str, Any]:
+        return self.libseat.get_rooms(
+            floor=args.get("floor") or "",
+            room_name=args.get("roomName") or "",
+            date=args.get("date") or "",
+            start_time=args.get("startTime") or "",
+            end_time=args.get("endTime") or "",
+            seat_name=args.get("seatName") or "",
+            preference=args.get("preference") or "",
+            only_available=bool(args.get("onlyAvailable")),
+            limit=int(args.get("limit") or 40),
         )
