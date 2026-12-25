@@ -94,12 +94,66 @@ def parse_teacher_search_payload(payload: Any) -> dict[str, Any]:
     }
 
 
+def _sanitize_section_html(raw_html: str) -> str:
+    """清洗教师主页富文本块：保留段落、列表、表格、加粗与链接，剥离固定深色内联样式以便客户端自适应浅色/深色模式。"""
+    h = re.sub(r"(?is)<(script|style|noscript)[^>]*>.*?</\1>", "", raw_html or "")
+    h = re.sub(r'(?i)\s+style=["\'][^"\']*["\']', "", h)
+    h = re.sub(r'(?i)\s+class=["\'][^"\']*["\']', "", h)
+    h = re.sub(r'(?i)(src|href)=["\'](/[^"\']+)["\']', rf'\1="{TEACHER_ORIGIN}\2"', h)
+    h = re.sub(r"(?is)<span>\s*</span>|<p>\s*</p>|<div>\s*</div>", "", h)
+    return h.strip()
+
+
 def parse_teacher_profile_html(html_text: str, *, profile_url: str = "") -> dict[str, Any]:
-    """解析教师个人主页公开正文（基本属性、电子邮件、简介、研究方向、教学与科研等）。"""
-    name_m = re.search(r'class=["\'][^"\']*wzbox[^"\']*["\'][^>]*>(.*?)</div>', html_text or "", re.S | re.I)
+    """解析教师个人主页公开正文（头像、基本属性、电子邮件、结构化章节与清洗后的 HTML 富文本）。"""
+    src_html = html_text or ""
+    name_m = re.search(r'class=["\'][^"\']*wzbox[^"\']*["\'][^>]*>(.*?)</div>\s*</div>', src_html, re.S | re.I)
+    if not name_m:
+        name_m = re.search(r'class=["\'][^"\']*t_name[^"\']*["\'][^>]*>(.*?)</div>', src_html, re.S | re.I)
     name = _clean_text(name_m.group(1)).splitlines()[0] if name_m and _clean_text(name_m.group(1)) else ""
 
-    text = _clean_text(html_text)
+    title_m = re.search(r'class=["\'][^"\']*zct[^"\']*["\'][^>]*>(.*?)</div>', src_html, re.S | re.I)
+    academic_title = _clean_text(title_m.group(1)) if title_m else ""
+
+    tutor_m = re.search(r'class=["\'][^"\']*news_text\s+p1[^"\']*["\'][^>]*>(.*?)</p>', src_html, re.S | re.I)
+    tutor_role = _clean_text(tutor_m.group(1)) if tutor_m else ""
+
+    avatar_url = ""
+    img_m = re.search(r'class=["\'][^"\']*imgbox[^"\']*["\'][^>]*>.*?<img[^>]+src=["\']([^"\']+)["\']', src_html, re.S | re.I)
+    if img_m:
+        raw_src = img_m.group(1).strip()
+        if raw_src.startswith("http://") or raw_src.startswith("https://"):
+            avatar_url = raw_src.replace("http://teacher.njfu.edu.cn/", "https://teacher.njfu.edu.cn/")
+        elif raw_src.startswith("/"):
+            avatar_url = TEACHER_ORIGIN + raw_src
+
+    # 提取右侧各结构化栏目（个人简介 / 研究方向 / 教学情况 / 科研项目 / 研究成果 / 获奖情况 等）
+    sections: list[dict[str, str]] = []
+    sec_pattern = re.compile(
+        r'<div[^>]*class=["\'][^"\']*post1[^"\']*["\'][^>]*>\s*'
+        r'<div[^>]*class=["\'][^"\']*tt[^"\']*["\'][^>]*>.*?<span[^>]*class=["\'][^"\']*title[^"\']*["\'][^>]*>(.*?)</span>.*?</div>\s*'
+        r'<div[^>]*class=["\'][^"\']*con[^"\']*["\'][^>]*>(.*?)</div>\s*</div>',
+        re.S | re.I,
+    )
+    # 由于 con 内部可能嵌套 cont div，改用按 post1 分块精准提取
+    post_blocks = re.split(r'(?=<div[^>]*class=["\'][^"\']*post\s+post1\b)', src_html, flags=re.I)
+    for blk in post_blocks[1:]:
+        t_m = re.search(r'<span[^>]*class=["\'][^"\']*title[^"\']*["\'][^>]*>(.*?)</span>', blk, re.S | re.I)
+        c_m = re.search(r'<div[^>]*class=["\'][^"\']*\bcon\b[^"\']*["\'][^>]*>(.*)', blk, re.S | re.I)
+        if not t_m or not c_m:
+            continue
+        sec_title = _clean_text(t_m.group(1))
+        raw_con = c_m.group(1)
+        # 截断到页脚或下一个外层闭合前
+        foot_m = re.search(r'<div[^>]*class=["\'][^"\']*(?:footer|foot|wrapper\s+foot)', raw_con, re.I)
+        if foot_m:
+            raw_con = raw_con[: foot_m.start()]
+        sec_text = _clean_text(raw_con)
+        sec_html = _sanitize_section_html(raw_con)
+        if sec_title and sec_text:
+            sections.append({"title": sec_title, "text": sec_text[:4000], "html": sec_html[:8000]})
+
+    text = _clean_text(src_html)
     # 去掉页眉导航与页脚版权噪声
     m_end = re.search(r"(?:本科生招生\s*\n\s*研究生招生|地址：江苏省南京市龙蟠路159号|总访问量)", text)
     if m_end:
@@ -117,13 +171,22 @@ def parse_teacher_profile_html(html_text: str, *, profile_url: str = "") -> dict
     major_m = re.search(r"招生专业[：:]\s*([^\n]+)", text)
     updated_m = re.search(r"最后更新时间[：:]\s*([0-9/\-]+)", text)
 
+    combined_html = ""
+    if sections:
+        combined_html = "\n".join(f"<section><h3>{htmllib.escape(s['title'])}</h3>{s['html']}</section>" for s in sections)
+
     return {
         "profileUrl": profile_url,
         "name": name,
+        "title": academic_title,
+        "tutorRole": tutor_role,
+        "avatarUrl": avatar_url,
         "department": dept_m.group(1).strip() if dept_m else "",
         "admissionsMajor": major_m.group(1).strip() if major_m else "",
         "email": email_m.group(1).strip() if email_m else "",
         "lastUpdated": updated_m.group(1).strip() if updated_m else "",
+        "sections": sections,
+        "htmlContent": combined_html[:24000],
         "content": text[:6000],
     }
 

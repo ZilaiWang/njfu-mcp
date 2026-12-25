@@ -18,7 +18,14 @@ from njfu_mcp.adapters.ehall import (
     parse_taskcenter_payload,
 )
 from njfu_mcp.adapters.icard import _building_matches, parse_charge_orders, parse_electricity_reading
-from njfu_mcp.adapters.jwxt import parse_datalist_table, parse_profile_html, validate_safe_jwxt_path
+from njfu_mcp.adapters.jwxt import (
+    analyze_grades,
+    parse_certificates_html,
+    parse_datalist_table,
+    parse_profile_html,
+    score_to_njfu_gpa45,
+    validate_safe_jwxt_path,
+)
 from njfu_mcp.adapters.libseat import parse_libic_spaces_payload
 from njfu_mcp.adapters.pingjia import build_save_jdp_payload
 from njfu_mcp.adapters.repair import _build_multipart_file
@@ -44,6 +51,36 @@ class TestCoreAdapters(unittest.TestCase):
 
         prof = parse_profile_html('<table id="xjkpTable"><tr><td>学号：20250001</td><td>身份证号：320102200001011234</td></tr></table>')
         self.assertIn("****", str(prof))
+
+        # 教务可信证明历史解析（提取 generationId / manageId 并脱敏邮箱）
+        cert_html = (
+            "<table><tr><td>1</td><td>中文成绩单</td><td>2026-12-25 17:45:00</td><td>alice@njfu.edu.cn</td><td></td>"
+            "<td><a onclick=\"JsMod('/jsxsd/kxzm/kxzmView?generationid=GEN123')\">预览</a>"
+            "<a onclick=\"operate('/kxzm/kxzmDownload?generationid=GEN123&manageid=01&sqlx_mc=中文成绩单')\">下载</a></td></tr></table>"
+        )
+        certs = parse_certificates_html(cert_html, mode="history")
+        self.assertEqual(certs[0]["generationId"], "GEN123")
+        self.assertEqual(certs[0]["manageId"], "01")
+        self.assertEqual(certs[0]["email"], "al***@njfu.edu.cn")
+
+        # 南林 4.5 制与本地成绩分析
+        self.assertEqual(score_to_njfu_gpa45(96), 4.5)
+        self.assertEqual(score_to_njfu_gpa45(91), 4.0)
+        self.assertEqual(score_to_njfu_gpa45(86), 3.5)
+        self.assertEqual(score_to_njfu_gpa45(59), 0.0)
+        sample_grades = [
+            {"开课学期": "2025-2026-1", "课程编号": "C1", "课程名称": "数据结构", "成绩": "96", "学分": "4", "绩点": "4.5", "课程属性": "必修", "课程性质": "专业基础课"},
+            {"开课学期": "2025-2026-1", "课程编号": "C2", "课程名称": "大学英语", "成绩": "86", "学分": "2", "绩点": "3.5", "课程属性": "必修", "课程性质": "通识教育课"},
+            {"开课学期": "2025-2026-2", "课程编号": "C3", "课程名称": "音乐鉴赏", "成绩": "优", "学分": "1", "绩点": "4.5", "课程属性": "公选", "课程性质": "公共选修课"},
+        ]
+        ana = analyze_grades(sample_grades, course_attrs=["必修"])
+        # 仅统计必修：(4.5*4 + 3.5*2) / 6 = 25/6 = 4.1667
+        self.assertAlmostEqual(ana["summary"]["njfuGpa45"], 4.1667, places=4)
+        self.assertAlmostEqual(ana["summary"]["weightedAvgAll"], 92.67, places=2)
+        self.assertEqual(ana["summary"]["totalCredits"], 6.0)
+        self.assertEqual(len(ana["bySemester"]), 1)
+        self.assertNotIn("standardGpa40", ana["summary"])
+        self.assertNotIn("presets", ana)
 
     def test_icard_electricity_and_charges(self) -> None:
         self.assertTrue(_building_matches("9栋", "09栋空调"))

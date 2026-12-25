@@ -1,4 +1,4 @@
-# `njfu-mcp` 全部 61 个工具参数速查（按 7 大领域归类）
+# `njfu-mcp` 全部 63 个工具参数速查（按 7 大领域归类）
 
 标 `*` 表示必填参数；所有日期格式为 `YYYY-MM-DD`，日期时间格式为 `YYYY-MM-DD HH:MM`，学年学期格式为 `YYYY-YYYY-[1|2|3]`（例如 `2026-2027-1`）。
 
@@ -11,7 +11,7 @@
 | `njfu_login_verify` | `code*(str)`, `trustDevice(bool)` | 提交 6 位短信验证码，默认自动绑定可信设备 |
 | `njfu_refresh_login` | `force(bool)`, `service(jwxt\|ehall\|zhxg)` | 复用 TGC 换票续期；`force=true` 强制重登 |
 
-## 2. 教务与教学评价（14 个）
+## 2. 教务与教学评价（16 个）
 
 | 工具名 | 参数 | 说明 |
 | :--- | :--- | :--- |
@@ -19,12 +19,14 @@
 | `njfu_jw_schedule` | `weeks(int[])`, `semester(str)`, `format(text\|json)` | 个人学期理论课表（含精确节次与单双周），同时返回未排课/集中实践课程、备注与课程名册 |
 | `njfu_jw_lookup_schedule` | `kind*(class\|teacher\|course)`, `query*(str)`, `semester(str)`, `week(int)` | 班级 / 教师 / 课程课表查询 |
 | `njfu_jw_classrooms` | `week*(int)`, `semester(str)`, `campus(str)`, `match(str)`, `weekday(1-7)`, `slot(0102\|0304\|0506\|0708\|091011)` | 教室占用与空闲教室查询（同时传 `weekday` 和 `slot` 返回空闲列表） |
-| `njfu_jw_grades` | `kind(course\|level\|recognition\|policy\|bonus)`, `semester(str)`, `course(str)`, `displayMode(all\|max)`, `onlyFailed(bool)`, `includeMakeup(bool)` | 课程成绩 / 等级考试 / 成绩认定 / 形势与政策 / 发展因素加分 |
+| `njfu_jw_grades` | `kind(course\|level\|recognition\|policy\|bonus)`, `semester(str)`, `course(str)`, `displayMode(all\|max)`, `onlyFailed(bool)`, `includeMakeup(bool)` | 课程成绩（附带本地 4.5 制 GPA 摘要）/ 等级考试 / 成绩认定 / 形势与政策 / 发展因素加分 |
+| `njfu_jw_gpa` | `semester(str)`, `courseAttrs(str[])`, `courseNatures(str[])`, `excludePE(bool)`, `excludePractice(bool)`, `displayMode(max\|all)`, `includeMakeup(bool)`, `includeCourses(bool)` | 纯本地成绩与南林 4.5 制绩点/加权均分分析（分学期、按属性/性质统计与分数段分布） |
 | `njfu_jw_exams` | `kind(schedule\|makeup\|defer\|exempt\|retake\|affairs)`, `semester(str)`, `examName(str)`, `termType(期初\|期中\|期末\|1\|2\|3)` | 考试安排（考场与座位号）及补考/缓考/免听/重修事务状态汇总 |
 | `njfu_jw_profile` | 无 | 学籍卡片（敏感信息自动脱敏） |
 | `njfu_jw_plan` | `kind(execution\|completion\|progress\|audit_attr\|audit_nature\|audit_system\|audit_compare\|academic_warning)`, `semester(str)`, `years(int)`, `startYear(int)`, `detail(bool)`, `grade(YYYY)`, `college(str)`, `major(str)`, `majorId(str)` | 执行计划 / 培养方案 / 教学进程 / 学习完成情况审核报告（按属性·性质·体系及跨专业对比）/ 学业预警查询 |
 | `njfu_jw_selection` | `kind(result\|preselect)`, `semester(str)` | 选课结果查询 / 学生预选查询（只读） |
-| `njfu_jw_certificates` | `mode(history\|types)` | 教务可信证明历史生成记录 / 支持生成的证明类型（只读） |
+| `njfu_jw_certificates` | `mode(history\|types)` | 教务可信证明历史生成记录（含 `generationId`）/ 支持生成的 6 类证明（只读） |
+| `njfu_jw_certificate_action` | `action*(generate\|download)`, `manageId(str)`, `certType(str)`, `generationId(str)`, `saveDir(str)`, `savePath(str)`, `dryRun(bool)` | 一键申请生成并签章（默认 `dryRun=true`）或下载带电子签章 PDF 到本机（默认保存至 `~/Downloads`） |
 | `njfu_jw_modules` | 无 | 当前账号可用的全部教务菜单及路径 |
 | `njfu_jw_page` | `path*(str)` | 受限只读抓取 `/jsxsd/` 站内查询页 |
 | `njfu_pingjia_list` | `scope(tasks\|courses\|rubric\|questionnaires)`, `taskId(str)`, `semester(str)`, `courseEvalId(str)`, `onlyPending(bool)` | 本科教学质量评价：历次任务、待评/已评课程、单门评分指标树与满意度调查问卷 |

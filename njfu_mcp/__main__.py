@@ -39,6 +39,7 @@ def _run_discover(svc: CampusService) -> int:
         ("jw_profile", "njfu_jw_profile", {}),
         ("jw_schedule", "njfu_jw_schedule", {"format": "json"}),
         ("jw_grades", "njfu_jw_grades", {"kind": "course"}),
+        ("jw_gpa", "njfu_jw_gpa", {}),
         ("jw_grades_level", "njfu_jw_grades", {"kind": "level"}),
         ("jw_exams", "njfu_jw_exams", {}),
         ("jw_plan", "njfu_jw_plan", {"kind": "execution"}),

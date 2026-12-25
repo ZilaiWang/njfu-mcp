@@ -186,7 +186,7 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "njfu_jw_grades",
         "title": "成绩与加分查询",
-        "description": "只读查询成绩：course=课程成绩(默认) / level=等级考试(CET等) / recognition=成绩认定 / policy=形势与政策 / bonus=发展因素加分。",
+        "description": "只读查询成绩：course=课程成绩(默认，附带本地南林 4.5 制 GPA 与加权均分摘要) / level=等级考试(CET等) / recognition=成绩认定 / policy=形势与政策 / bonus=发展因素加分。",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -208,6 +208,36 @@ TOOLS: list[dict[str, Any]] = [
             "additionalProperties": False,
         },
         "annotations": {"title": "成绩与加分查询", **READ_ONLY_ANNOTATIONS},
+    },
+    {
+        "name": "njfu_jw_gpa",
+        "title": "成绩分析与绩点计算（南林 4.5 制 / 加权均分）",
+        "description": "纯本地计算（0 额外教务请求）：自动输出南林官方 4.5 制绩点、加权平均分、按学期趋势、按课程属性与课程性质分组统计及分数段分布，支持按学期/课程属性/课程性质/排除体育或实践课灵活筛选。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "semester": {"type": "string", "pattern": SEMESTER_RE, "description": "可选：只统计指定学期。"},
+                "courseAttrs": {
+                    "type": "array",
+                    "items": {"type": "string", "maxLength": 20},
+                    "maxItems": 10,
+                    "description": "可选：按课程属性筛选，如 [\"必修\"] 或 [\"必修\", \"选修\"]。",
+                },
+                "courseNatures": {
+                    "type": "array",
+                    "items": {"type": "string", "maxLength": 30},
+                    "maxItems": 10,
+                    "description": "可选：按课程性质关键词筛选，如 [\"专业基础课\", \"专业特色课\"]。",
+                },
+                "excludePE": {"type": "boolean", "description": "是否排除体育与体质健康课，默认 false。"},
+                "excludePractice": {"type": "boolean", "description": "是否排除集中实践课，默认 false。"},
+                "displayMode": {"type": "string", "enum": ["max", "all"], "description": "max=按最高成绩(默认) / all=全部原始成绩。"},
+                "includeMakeup": {"type": "boolean", "description": "是否包含补重成绩，默认 false。"},
+                "includeCourses": {"type": "boolean", "description": "是否附带逐门课换算明细，默认 false。"},
+            },
+            "additionalProperties": False,
+        },
+        "annotations": {"title": "成绩分析与绩点计算", **READ_ONLY_ANNOTATIONS},
     },
     {
         "name": "njfu_jw_exams",
@@ -277,8 +307,8 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "njfu_jw_certificates",
-        "title": "可信证明查询",
-        "description": "严格只读查询可信证明：history=历史生成记录与预览/下载路径(默认) / types=支持生成的可信证明类型列表。",
+        "title": "教务可信证明记录查询",
+        "description": "只读查询教务可信证明：history=历史生成记录与 generationId/下载路径(默认) / types=支持生成并签章的 6 类证明列表（中英文成绩单、微专业成绩单、等级考试证明、在读证明）。",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -286,7 +316,27 @@ TOOLS: list[dict[str, Any]] = [
             },
             "additionalProperties": False,
         },
-        "annotations": {"title": "可信证明查询", **READ_ONLY_ANNOTATIONS},
+        "annotations": {"title": "教务可信证明记录查询", **READ_ONLY_ANNOTATIONS},
+    },
+    {
+        "name": "njfu_jw_certificate_action",
+        "title": "教务可信证明生成签章与 PDF 下载",
+        "description": "教务可信证明操作：generate=向教务申请一键生成并加盖电子签章（默认 dryRun=true 先核对不签发，用户确认后传 dryRun=false 执行）；download=直接下载已签发的带电子签章 PDF 到本机（默认保存至 ~/Downloads）。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["generate", "download"], "description": "操作类型：generate=生成并签章 / download=下载 PDF。"},
+                "manageId": {"type": "string", "maxLength": 16, "description": "证明类型编号（如 01=中文成绩单、02=英文成绩单、06=在读证明）。"},
+                "certType": {"type": "string", "maxLength": 60, "description": "证明类型名称关键词（如 中文成绩单 / 英文成绩单 / 在读证明，与 manageId 二选一）。"},
+                "generationId": {"type": "string", "maxLength": 64, "description": "可选：下载指定历史记录的 generationId（仅 download，省略默认下载最新匹配项）。"},
+                "saveDir": {"type": "string", "maxLength": 400, "description": "可选：PDF 保存目录（仅 download，默认 ~/Downloads）。"},
+                "savePath": {"type": "string", "maxLength": 400, "description": "可选：PDF 完整保存路径（仅 download，优先于 saveDir）。"},
+                "dryRun": {"type": "boolean", "description": "generate 默认 true（先核对不签发）；download 默认 false（直接下载，传 true 可仅预览路径）。"},
+            },
+            "required": ["action"],
+            "additionalProperties": False,
+        },
+        "annotations": {"title": "教务可信证明生成签章与 PDF 下载", **WRITE_ACT_ANNOTATIONS},
     },
     {
         "name": "njfu_jw_modules",
@@ -1055,6 +1105,7 @@ TOOLS: list[dict[str, Any]] = [
                 "courseEvalId": {"type": "string", "maxLength": 64, "description": "待评课程的 courseEvalId（evaluate_course 时与 courseName 二选一）。"},
                 "courseName": {"type": "string", "maxLength": 100, "description": "待评课程名称或教师关键词（evaluate_course 时与 courseEvalId 二选一）。"},
                 "preset": {"type": "string", "enum": ["excellent", "good", "average", "poor"], "description": "整体打分档位预设，默认 excellent。"},
+                "targetScore": {"type": "number", "minimum": 0, "maximum": 100, "description": "可选：用户期望填写的目标总分（0-100），传入后自动默认已上课并随机组合各指标选项逼近该分数。"},
                 "comment": {"type": "string", "maxLength": 500, "description": "可选：主观评语内容。"},
                 "itemChoices": {"type": "object", "description": "可选：按指标 zbid 精确指定某项选项或评语（覆盖 preset）。"},
                 "avoidIdentical": {"type": "boolean", "description": "当所有客观项完全相同时自动微调末项以通过校验，默认 true。"},
@@ -1248,6 +1299,9 @@ def validate_tool_args(tool: dict[str, Any], args: Any) -> dict[str, Any]:
                 raise InvalidArgumentError("action=evaluate_course 时必须提供 courseEvalId 或 courseName")
     elif name == "njfu_art_action" and args.get("action") == "book" and not args.get("seatIds"):
         raise InvalidArgumentError("action=book 时必须提供非空 seatIds")
+    elif name == "njfu_jw_certificate_action" and args.get("action") == "generate":
+        if not str(args.get("manageId") or "").strip() and not str(args.get("certType") or "").strip():
+            raise InvalidArgumentError("action=generate 时必须提供 manageId 或 certType")
 
     return args
 
@@ -1311,11 +1365,13 @@ class CampusService:
             "njfu_jw_lookup_schedule": self._tool_jw_lookup_schedule,
             "njfu_jw_classrooms": self._tool_jw_classrooms,
             "njfu_jw_grades": self._tool_jw_grades,
+            "njfu_jw_gpa": self._tool_jw_gpa,
             "njfu_jw_exams": self._tool_jw_exams,
             "njfu_jw_profile": self._tool_jw_profile,
             "njfu_jw_plan": self._tool_jw_plan,
             "njfu_jw_selection": self._tool_jw_selection,
             "njfu_jw_certificates": self._tool_jw_certificates,
+            "njfu_jw_certificate_action": self._tool_jw_certificate_action,
             "njfu_jw_modules": self._tool_jw_modules,
             "njfu_jw_page": self._tool_jw_page,
             "njfu_ehall_card": self._tool_ehall_card,
@@ -1465,6 +1521,18 @@ class CampusService:
             include_makeup=bool(args.get("includeMakeup")),
         )
 
+    def _tool_jw_gpa(self, args: dict[str, Any]) -> dict[str, Any]:
+        return self.jwxt.get_gpa_analysis(
+            semester=args.get("semester") or "",
+            course_attrs=args.get("courseAttrs"),
+            course_natures=args.get("courseNatures"),
+            exclude_pe=bool(args.get("excludePE")),
+            exclude_practice=bool(args.get("excludePractice")),
+            display_mode=args.get("displayMode") or "max",
+            include_makeup=bool(args.get("includeMakeup")),
+            include_courses=bool(args.get("includeCourses")),
+        )
+
     def _tool_jw_exams(self, args: dict[str, Any]) -> dict[str, Any]:
         return self.jwxt.get_exams(
             kind=args.get("kind") or "schedule",
@@ -1494,6 +1562,17 @@ class CampusService:
 
     def _tool_jw_certificates(self, args: dict[str, Any]) -> dict[str, Any]:
         return self.jwxt.get_certificates(mode=args.get("mode") or "history")
+
+    def _tool_jw_certificate_action(self, args: dict[str, Any]) -> dict[str, Any]:
+        return self.jwxt.certificate_action(
+            action=str(args["action"]),
+            manage_id=args.get("manageId") or "",
+            cert_type=args.get("certType") or "",
+            generation_id=args.get("generationId") or "",
+            save_dir=args.get("saveDir") or "",
+            save_path=args.get("savePath") or "",
+            dry_run=args.get("dryRun"),
+        )
 
     def _tool_jw_modules(self, _args: dict[str, Any]) -> dict[str, Any]:
         return self.jwxt.get_modules()
@@ -1847,6 +1926,8 @@ class CampusService:
         )
 
     def _tool_pingjia_submit(self, args: dict[str, Any]) -> dict[str, Any]:
+        ts_raw = args.get("targetScore")
+        ts_val = float(ts_raw) if ts_raw is not None else None
         return self.pingjia.submit_evaluation(
             action=args.get("action") or "evaluate_course",
             task_id=args.get("taskId") or "",
@@ -1854,6 +1935,7 @@ class CampusService:
             course_eval_id=args.get("courseEvalId") or "",
             course_name=args.get("courseName") or "",
             preset=args.get("preset") or "excellent",
+            target_score=ts_val,
             comment=args.get("comment") or "",
             item_choices=args.get("itemChoices"),
             avoid_identical=True if args.get("avoidIdentical") is None else bool(args.get("avoidIdentical")),

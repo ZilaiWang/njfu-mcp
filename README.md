@@ -2,15 +2,16 @@
 
 # 南京林业大学 MCP (`njfu-mcp`)
 
-**让任意 AI 助手直接接入南京林业大学校园全栈服务：查课表成绩与教学评价、一卡通账单与公寓电费、智慧学工请假销假、青林第二课堂、白马班车、图书借阅、图书馆空座/研修间与学习时长统计、新庄/白马/淮安三校区羽毛球、艺术演出选座预约、校内邮箱、统一待办日程与教师主页等。**
+**让任意 AI 助手直接接入南京林业大学校园服务：查课表成绩、可信证明下载、本科教学评价、一卡通账单与公寓电费、智慧学工请假销假、青林第二课堂、白马班车、图书借阅、图书馆空座/研修间与学习时长统计、新庄/白马/淮安三校区羽毛球、艺术演出选座预约、校内邮箱、统一待办日程与教师主页等。**
 
+[![Version 1.0.0](https://img.shields.io/badge/Version-1.0.0-10B981)](pyproject.toml)
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-2E8B57)](#快速安装与接入)
 [![MCP Protocol](https://img.shields.io/badge/MCP-STDIO%20%7C%20Streamable%20HTTP-6366F1)](https://modelcontextprotocol.io/)
 [![Docker Ready](https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker&logoColor=white)](Dockerfile)
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-F59E0B)](LICENSE)
 
-[功能一览](#-能做什么) · [更新日志](#-更新日志) · [使用示例（请假全流程）](#-使用示例以请假全流程为例) · [快速安装（MCP + Skill）](#-快速安装与接入) · [全部 61 个工具](#-全部工具列表共-61-个)
+[功能一览](#-能做什么) · [更新日志](#-更新日志) · [使用示例（请假全流程）](#-使用示例以请假全流程为例) · [快速安装（MCP + Skill）](#-快速安装与接入) · [Python SDK](#-python-sdk-直接调用) · [全部 63 个工具](#-全部工具列表共-63-个)
 
 </div>
 
@@ -18,11 +19,11 @@
 
 ## ✨ 能做什么
 
-`njfu-mcp` 使用 Python 标准库实现，共 **61 个标准 MCP 工具**；一次统一身份认证即可复用会话，内置官方 WebVPN 代理：
+`njfu-mcp` 使用 Python 标准库实现，共 **63 个标准 MCP 工具**（同时提供稳定 Python SDK）；一次统一身份认证即可复用会话，内置官方 WebVPN 代理：
 
 | 领域 | 包含系统与核心能力 |
 | :--- | :--- |
-| **🎓 教务与教学评价** | 教学周历、个人课表（含未排课/集中实践）、班级/教师/课程课表、空教室、5 类成绩（课程/等级考/认定/形势与政策/发展加分）、考试安排与考试事务（补考/缓考/免听/重修）、学籍卡片、执行计划与学习完成情况审核报告（按属性/性质/体系及跨专业对比）、学业预警、选课结果、可信证明记录；**本科教学质量评价系统（查任务/待评课程/指标/问卷，支持直接提交单门评教与任务总提交）** |
+| **🎓 教务与教学评价** | 教学周历、个人课表（含未排课/集中实践）、班级/教师/课程课表、空教室、5 类成绩（课程/等级考/认定/形势与政策/发展加分）、**纯本地成绩与南林 4.5 制绩点/加权均分分析（含分学期趋势与课程类别筛选，0 额外请求）**、考试安排与考试事务（补考/缓考/免听/重修）、学籍卡片、执行计划与学习完成情况审核报告（按属性/性质/体系及跨专业对比）、学业预警、选课结果、**教务可信证明一键生成签章与带章 PDF 下载**；**本科教学质量评价系统（查任务/待评课程/指标/问卷，支持直接提交单门评教与任务总提交）** |
 | **💻 课程学习、实践与电子凭证** | **超星泛雅 / 水杉一体化教学云平台**（在修与历史课程、作业与考试 DDL、未交统计、学习通知）；**实践教学综合管理平台**（毕业论文/大创/学科竞赛子平台总览、大创项目/季度报告/中期/结题/成果/站内信、学科竞赛通知资讯）；**可信电子凭证平台**（查可办理证明模板、电子证明下载记录、荣誉证书与打印订单） |
 | **📝 学工请假与第二课堂** | **智慧学工请假全流程**（请假/续假申请、自动匹配类型、审批流追踪、全流程通知返回、销假、草稿与撤回）；**青林实践育人平台**（第二课堂六大类学时进度、荣誉证书、活动大厅检索与**在线报名**、社团查询） |
 | **💳 财务、一卡通与校园后勤** | **一卡通与公寓电费**（实时余额、卡状态、每笔消费/充值流水、**全三校区空调+照明分表电费查询**、缴费订单与洗浴账户）；**学生收费 / 财务查询**（查待缴学杂费、财务绑定信息与单号账单）；**白马班车预约**（双向时刻、46 座位、预约与取消）；**一站式在线报修**（记录查询与带图提交报修） |
@@ -37,6 +38,7 @@
 
 ## 📅 更新日志
 
+- **2026-12-25 · v1.0.0 正式版发布：成绩分析（南林 4.5 制与加权均分）、教务可信证明签发与 PDF 下载、稳定 Python SDK 与三平台自动化 CI**
 - **2026-12-25 · 新增白马校区羽毛球预约与校内邮箱查询，优化接口稳定性与查询速度**
 - **2026-12-24 · 教学云平台、评教提交、财务收费、实践教学、电子凭证与艺术演出预约上线**
   - 新增 6 大校园系统：超星泛雅/水杉一体化教学云平台、本科教学质量评价系统（支持评教）、学生收费/财务查询、实践教学综合管理平台（大创/学科竞赛/毕业论文）、可信电子凭证平台、艺术演出与剧场选座预约。
@@ -102,18 +104,16 @@ AI 自动调用 `njfu_zhxg_leave_detail` 拉取审批通过与「销假提醒」
   "mcpServers": {
     "njfu-mcp": {
       "command": "uvx",
-      "args": ["njfu-mcp"]
+      "args": ["--from", "git+https://github.com/ZilaiWang/njfu-mcp", "njfu-mcp"]
     }
   }
 }
 ```
 
-> 若直接从 Git 仓库运行，可将 `"args"` 写为 `["--from", "git+https://github.com/ZilaiWang/njfu-mcp", "njfu-mcp"]`。
-
 **或使用 `pip` 安装到本地**
 
 ```bash
-pip install njfu-mcp
+pip install git+https://github.com/ZilaiWang/njfu-mcp
 # 从本地源码安装：pip install .
 ```
 
@@ -162,7 +162,7 @@ njfu-mcp --http --host 127.0.0.1 --port 8765 --token "<强随机密钥>"
 
 ### 第二步：安装配套 Skill（必装）
 
-[`skills/njfu-mcp/`](skills/njfu-mcp/SKILL.md) 是本项目的**必装配套组件**，内含模糊意图触发、口语时间自动补全、自然语言确认流程以及全部 61 个工具参数速查（[`references/tools.md`](skills/njfu-mcp/references/tools.md)）。
+[`skills/njfu-mcp/`](skills/njfu-mcp/SKILL.md) 是本项目的**必装配套组件**，内含模糊意图触发、口语时间自动补全、自然语言确认流程以及全部 63 个工具参数速查（[`references/tools.md`](skills/njfu-mcp/references/tools.md)）。
 
 运行一行命令自动安装，或直接将仓库中的 `skills/njfu-mcp/` 文件夹导入客户端的 Skills 目录：
 
@@ -194,7 +194,25 @@ npx skills add ZilaiWang/njfu-mcp
 
 ---
 
-## 🧰 全部工具列表（共 61 个）
+## 🐍 Python SDK 直接调用
+
+除了作为 MCP 服务接入 AI，`njfu-mcp` v1.0 同时提供零依赖的稳定 Python SDK（`NjfuClient`），方便课表软件、桌面应用或个人脚本直接复用同一套认证与数据解析能力：
+
+```python
+from njfu_mcp import NjfuClient
+
+client = NjfuClient()  # 默认复用 ~/.config/njfu/ 会话，可传 config_dir 自定义目录
+cal = client.calendar()
+schedule = client.schedule(weeks=[cal["currentWeek"]], fmt="json")
+elec = client.electricity(campus="新庄校区", building="9栋", room="9301")
+
+# 任意 63 个工具均可通过 client.call(...) 调用
+works = client.call("njfu_chaoxing_query", scope="works", onlyPending=True)
+```
+
+---
+
+## 🧰 全部工具列表（共 63 个）
 
 <details open>
 <summary><b>1. 诊断与认证（4 个）</b></summary>
@@ -209,7 +227,7 @@ npx skills add ZilaiWang/njfu-mcp
 </details>
 
 <details>
-<summary><b>2. 教务与教学评价（14 个：教务只读 12 + 本科教学质量评价读写 2）</b></summary>
+<summary><b>2. 教务与教学评价（16 个：教务查询与分析 13 + 可信证明签发下载 1 + 本科教学质量评价读写 2）</b></summary>
 
 | 工具名 | 说明 |
 | :--- | :--- |
@@ -217,12 +235,14 @@ npx skills add ZilaiWang/njfu-mcp
 | `njfu_jw_schedule` | 个人学期理论课表（精确节次与单双周，同时补全未排课/集中实践课程与课表备注） |
 | `njfu_jw_lookup_schedule` | 全校班级课表 / 教师课表 / 课程课表查询 |
 | `njfu_jw_classrooms` | 教室课表与空闲教室查询（本部 / 汤山 / 淮安 / 白马） |
-| `njfu_jw_grades` | 课程成绩 / 等级考试 / 成绩认定 / 形势与政策 / 发展因素加分 |
+| `njfu_jw_grades` | 课程成绩（附带本地 4.5 制 GPA 摘要）/ 等级考试 / 成绩认定 / 形势与政策 / 发展因素加分 |
+| `njfu_jw_gpa` | 纯本地成绩分析（南林 4.5 制绩点 / 加权均分 / 按学期与课程类别统计 / 分数段分布，0 额外请求） |
 | `njfu_jw_exams` | 考试安排查询（考场与座位号）及补考 / 缓考 / 免听 / 重修考试事务状态汇总 |
 | `njfu_jw_profile` | 学籍卡片（身份证、手机号、邮箱、住址自动脱敏） |
 | `njfu_jw_plan` | 执行计划 / 培养方案及完成情况 / 教学进程 / 学习完成情况审核报告（按属性·按性质·按体系及跨专业对比）/ 学业预警查询 |
 | `njfu_jw_selection` | 学生预选查询 / 选课结果查询（严格只读） |
-| `njfu_jw_certificates` | 教务可信证明可生成类型与历史生成记录查看（严格只读） |
+| `njfu_jw_certificates` | 教务可信证明可生成类型与历史生成记录查看（含 `generationId` 与脱敏邮箱） |
+| `njfu_jw_certificate_action` | **教务可信证明一键生成并签章**（默认 `dryRun=true`）与**下载带电子签章 PDF 到本机** |
 | `njfu_jw_modules` | 列出当前账号可用的教务功能菜单与路径 |
 | `njfu_jw_page` | 受限只读抓取 `/jsxsd/` 站内查询页（自动拦截写路径与外站链接） |
 | `njfu_pingjia_list` | 本科教学质量评价查询：历次评教任务、待评/已评课程列表、单门课评分指标树与学生满意度调查问卷 |

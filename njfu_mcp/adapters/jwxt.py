@@ -1,12 +1,15 @@
-"""教务系统只读适配器（jwxt.njfu.edu.cn）：周历、课表、成绩、考试、培养方案、选课与可信证明。"""
+"""教务系统适配器（jwxt.njfu.edu.cn）：周历、课表、成绩与绩点分析、考试、培养方案、选课与可信证明签发/下载。"""
 
 from __future__ import annotations
 
 from collections import defaultdict
 import datetime
+import hashlib
 import html as htmllib
 import http.cookiejar
 import json
+import os
+from pathlib import Path
 import re
 import time
 from typing import Any, Optional
@@ -67,6 +70,7 @@ DEFAULT_REL_ROUTES = {
     "selected_list": "/xkgl/loadXsxkjgList",
     "cert_types": "/kxzm/kxzm_manage",
     "cert_history": "/kxzm/kxzm_generationsView",
+    "cert_generate": "/kxzm/kxzm_generation",
 }
 
 CAMPUS_MAP = {
@@ -901,18 +905,258 @@ def parse_certificates_html(html_text: str, *, mode: str) -> list[dict[str, str]
         dl_path = dl_m.group(1) if dl_m else ""
         if dl_path and not dl_path.startswith(JWXT_DEFAULT_PREFIX):
             dl_path = JWXT_DEFAULT_PREFIX + dl_path
+        gen_m = re.search(r"generationid=([A-Za-z0-9_-]+)", dl_path or view_path)
+        mid_m = re.search(r"manageid=([A-Za-z0-9_-]+)", dl_path)
+        raw_email = clean_cell(tds[3])
+        masked_email = raw_email
+        if "@" in raw_email:
+            local, dom = raw_email.split("@", 1)
+            masked_email = (local[:2] + "***@" + dom) if len(local) > 2 else ("***@" + dom)
         rows.append(
             {
                 "index": seq,
+                "generationId": gen_m.group(1) if gen_m else "",
+                "manageId": mid_m.group(1) if mid_m else "",
                 "type": clean_cell(tds[1]),
                 "appliedAt": clean_cell(tds[2]),
-                "email": clean_cell(tds[3]),
+                "email": masked_email,
                 "sendStatus": clean_cell(tds[4]),
                 "previewPath": view_path,
                 "downloadPath": dl_path,
             }
         )
     return rows
+
+
+_FIVE_LEVEL_SCORE: dict[str, tuple[float, float, bool]] = {
+    # (折算百分制, 南林 4.5 制绩点, 是否及格)
+    "优": (95.0, 4.5, True),
+    "优秀": (95.0, 4.5, True),
+    "良": (85.0, 3.5, True),
+    "良好": (85.0, 3.5, True),
+    "中": (75.0, 2.5, True),
+    "中等": (75.0, 2.5, True),
+    "及格": (65.0, 1.0, True),
+    "合格": (65.0, 1.0, True),
+    "通过": (65.0, 1.0, True),
+    "不及格": (0.0, 0.0, False),
+    "不合格": (0.0, 0.0, False),
+    "未通过": (0.0, 0.0, False),
+    "缺考": (0.0, 0.0, False),
+    "取消": (0.0, 0.0, False),
+}
+
+_NON_GPA_SCORES = frozenset({"缓考", "免修", "免考", "免听"})
+
+
+def score_to_njfu_gpa45(score: float) -> float:
+    """南京林业大学官方 4.5 制绩点换算（每 5 分一档，实测校验）。"""
+    if score >= 95.0:
+        return 4.5
+    if score >= 90.0:
+        return 4.0
+    if score >= 85.0:
+        return 3.5
+    if score >= 80.0:
+        return 3.0
+    if score >= 75.0:
+        return 2.5
+    if score >= 70.0:
+        return 2.0
+    if score >= 65.0:
+        return 1.5
+    if score >= 60.0:
+        return 1.0
+    return 0.0
+
+
+def _normalize_grade_row(item: dict[str, Any]) -> dict[str, Any]:
+    raw_score = str(item.get("成绩") or "").strip()
+    raw_gpa = str(item.get("绩点") or "").strip()
+    raw_credit = str(item.get("学分") or "").strip()
+    try:
+        credit = max(0.0, float(raw_credit))
+    except ValueError:
+        credit = 0.0
+
+    official_gpa: Optional[float] = None
+    if raw_gpa:
+        try:
+            official_gpa = float(raw_gpa)
+        except ValueError:
+            official_gpa = None
+
+    numeric_score: Optional[float] = None
+    is_pure_numeric = False
+    passed: Optional[bool] = None
+    gpa45: Optional[float] = official_gpa
+
+    if raw_score in _NON_GPA_SCORES:
+        passed = True if raw_score == "免修" else None
+    elif raw_score in _FIVE_LEVEL_SCORE:
+        num_equiv, default_g45, is_pass = _FIVE_LEVEL_SCORE[raw_score]
+        numeric_score = num_equiv
+        passed = is_pass
+        if gpa45 is None:
+            gpa45 = default_g45
+    else:
+        try:
+            numeric_score = float(raw_score)
+            is_pure_numeric = True
+            passed = numeric_score >= 60.0
+            if gpa45 is None:
+                gpa45 = score_to_njfu_gpa45(numeric_score)
+        except ValueError:
+            if official_gpa is not None:
+                passed = official_gpa > 0
+
+    if numeric_score is None:
+        band = "其他"
+    elif numeric_score >= 95.0:
+        band = "95-100/优"
+    elif numeric_score >= 90.0:
+        band = "90-94"
+    elif numeric_score >= 85.0:
+        band = "85-89/良"
+    elif numeric_score >= 80.0:
+        band = "80-84"
+    elif numeric_score >= 75.0:
+        band = "75-79/中"
+    elif numeric_score >= 70.0:
+        band = "70-74"
+    elif numeric_score >= 60.0:
+        band = "60-69/及格"
+    else:
+        band = "<60/不及格"
+
+    return {
+        "semester": str(item.get("开课学期") or "").strip(),
+        "code": str(item.get("课程编号") or "").strip(),
+        "name": str(item.get("课程名称") or "").strip(),
+        "rawScore": raw_score,
+        "numericScore": numeric_score,
+        "isPureNumeric": is_pure_numeric,
+        "credit": credit,
+        "gpa45": gpa45,
+        "passed": passed,
+        "attr": str(item.get("课程属性") or "").strip(),
+        "nature": str(item.get("课程性质") or "").strip(),
+        "examType": str(item.get("考试性质") or "").strip(),
+        "band": band,
+    }
+
+
+def _calc_grade_bucket(norm_rows: list[dict[str, Any]]) -> dict[str, Any]:
+    total_credits = 0.0
+    passed_credits = 0.0
+    failed_count = 0
+
+    g45_num = 0.0
+    g45_den = 0.0
+    avg_all_num = 0.0
+    avg_all_den = 0.0
+    avg_pure_num = 0.0
+    avg_pure_den = 0.0
+
+    for r in norm_rows:
+        c = r["credit"]
+        total_credits += c
+        if r["passed"] is True:
+            passed_credits += c
+        elif r["passed"] is False:
+            failed_count += 1
+
+        if c > 0:
+            if r["gpa45"] is not None:
+                g45_num += r["gpa45"] * c
+                g45_den += c
+            if r["numericScore"] is not None:
+                avg_all_num += r["numericScore"] * c
+                avg_all_den += c
+                if r["isPureNumeric"]:
+                    avg_pure_num += r["numericScore"] * c
+                    avg_pure_den += c
+
+    return {
+        "courseCount": len(norm_rows),
+        "totalCredits": round(total_credits, 2),
+        "passedCredits": round(passed_credits, 2),
+        "gpaCredits": round(g45_den, 2),
+        "failedCount": failed_count,
+        "njfuGpa45": round(g45_num / g45_den, 4) if g45_den > 0 else None,
+        "weightedAvgAll": round(avg_all_num / avg_all_den, 2) if avg_all_den > 0 else None,
+        "weightedAvgNumeric": round(avg_pure_num / avg_pure_den, 2) if avg_pure_den > 0 else None,
+    }
+
+
+def _is_pe_course(r: dict[str, Any]) -> bool:
+    n = r["name"]
+    return n.startswith("体育") or "体质健康" in n
+
+
+def analyze_grades(
+    items: list[dict[str, Any]],
+    *,
+    semester: str = "",
+    course_attrs: Optional[list[str]] = None,
+    course_natures: Optional[list[str]] = None,
+    exclude_pe: bool = False,
+    exclude_practice: bool = False,
+    include_courses: bool = False,
+) -> dict[str, Any]:
+    """纯本地成绩与南林 4.5 制绩点/加权均分分析（0 额外教务请求）。"""
+    all_norm = [_normalize_grade_row(it) for it in items]
+
+    def _matches(r: dict[str, Any]) -> bool:
+        if semester and r["semester"] != semester:
+            return False
+        if course_attrs and r["attr"] not in course_attrs:
+            return False
+        if course_natures and not any(k in r["nature"] for k in course_natures):
+            return False
+        if exclude_pe and _is_pe_course(r):
+            return False
+        if exclude_practice and "实践" in r["nature"]:
+            return False
+        return True
+
+    filtered_norm = [r for r in all_norm if _matches(r)]
+
+    by_sem_map: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    by_attr_map: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    by_nature_map: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    band_order = ("95-100/优", "90-94", "85-89/良", "80-84", "75-79/中", "70-74", "60-69/及格", "<60/不及格", "其他")
+    dist: dict[str, int] = {b: 0 for b in band_order}
+
+    for r in filtered_norm:
+        by_sem_map[r["semester"] or "未标注学期"].append(r)
+        by_attr_map[r["attr"] or "未标注"].append(r)
+        by_nature_map[r["nature"] or "未标注"].append(r)
+        dist[r["band"]] = dist.get(r["band"], 0) + 1
+
+    by_semester = [{"semester": sem, **_calc_grade_bucket(by_sem_map[sem])} for sem in sorted(by_sem_map)]
+    by_attr = {k: _calc_grade_bucket(v) for k, v in sorted(by_attr_map.items())}
+    by_nature = {k: _calc_grade_bucket(v) for k, v in sorted(by_nature_map.items())}
+    score_dist = {k: v for k, v in dist.items() if v > 0}
+
+    out: dict[str, Any] = {
+        "filters": {
+            "semester": semester or None,
+            "courseAttrs": course_attrs or None,
+            "courseNatures": course_natures or None,
+            "excludePE": exclude_pe,
+            "excludePractice": exclude_practice,
+        },
+        "summary": _calc_grade_bucket(filtered_norm),
+        "bySemester": by_semester,
+        "byAttr": by_attr,
+        "byNature": by_nature,
+        "scoreDistribution": score_dist,
+        "note": "纯本地计算（0 额外教务请求）。南林 4.5 制优先采用教务官方绩点列（缺省按 95+=4.5、每 5 分递减 0.5 换算）；五级制折算百分制按 优=95/良=85/中=75/及格=65/不及格=0。",
+    }
+    if include_courses:
+        out["courses"] = filtered_norm
+    return out
 
 
 def parse_all_tables(html_text: str) -> list[dict[str, Any]]:
@@ -1313,7 +1557,8 @@ class JwxtAdapter(CampusAdapter):
                 )
                 cols, items = parse_datalist_table(html_text, table_id="dataList")
                 semesters = sorted({it.get("开课学期", "") for it in items if it.get("开课学期")})
-                return self.envelope(kind=kind, count=len(items), columns=cols, semesters=semesters, items=items)
+                summary = _calc_grade_bucket([_normalize_grade_row(it) for it in items])
+                return self.envelope(kind=kind, count=len(items), summary=summary, columns=cols, semesters=semesters, items=items)
 
             if kind == "level":
                 html_text = self._raw_request(jar, self._route("level_exams"), method="GET")
@@ -1767,6 +2012,226 @@ class JwxtAdapter(CampusAdapter):
             return self.envelope(mode=mode, count=len(items), items=items)
 
         return self.authenticated(action)
+
+    def get_gpa_analysis(
+        self,
+        *,
+        semester: str = "",
+        course_attrs: Optional[list[str]] = None,
+        course_natures: Optional[list[str]] = None,
+        exclude_pe: bool = False,
+        exclude_practice: bool = False,
+        display_mode: str = "max",
+        include_makeup: bool = False,
+        include_courses: bool = False,
+    ) -> dict[str, Any]:
+        """单次拉取课程成绩并在本地完成南林 4.5 制绩点与加权均分分析（0 额外学校请求）。"""
+        if display_mode not in ("all", "max"):
+            raise InvalidArgumentError("displayMode 仅支持 all / max")
+        grades = self.get_grades(
+            kind="course",
+            semester=semester,
+            course="",
+            display_mode=display_mode,
+            only_failed=False,
+            include_makeup=include_makeup,
+        )
+        analysis = analyze_grades(
+            grades.get("items") or [],
+            semester=semester,
+            course_attrs=course_attrs,
+            course_natures=course_natures,
+            exclude_pe=exclude_pe,
+            exclude_practice=exclude_practice,
+            include_courses=include_courses,
+        )
+        return self.envelope(displayMode=display_mode, includeMakeup=include_makeup, **analysis)
+
+    def certificate_action(
+        self,
+        *,
+        action: str,
+        manage_id: str = "",
+        cert_type: str = "",
+        generation_id: str = "",
+        save_dir: str = "",
+        save_path: str = "",
+        dry_run: Optional[bool] = None,
+    ) -> dict[str, Any]:
+        """教务可信证明一键生成并签章（generate，默认 dryRun=true）与下载带电子签章 PDF（download）。"""
+        if action not in ("generate", "download"):
+            raise InvalidArgumentError("action 仅支持 generate / download")
+
+        eff_dry_run = (True if dry_run is None else bool(dry_run)) if action == "generate" else bool(dry_run)
+
+        def run(jar: http.cookiejar.CookieJar) -> dict[str, Any]:
+            self._ensure_prefix()
+
+            if action == "generate":
+                types_html = self._raw_request(jar, self._route("cert_types"), method="GET")
+                cert_types = parse_certificates_html(types_html, mode="types")
+                mid = (manage_id or "").strip()
+                cname = (cert_type or "").strip()
+                matched: Optional[dict[str, str]] = None
+                if mid:
+                    matched = next((t for t in cert_types if t["manageId"] == mid), None)
+                    if not matched:
+                        avail = ", ".join(f"{t['manageId']}={t['name']}" for t in cert_types)
+                        raise InvalidArgumentError(f"未找到可信证明编号 {mid}，可选：{avail}")
+                elif cname:
+                    exact = [t for t in cert_types if t["name"] == cname]
+                    cands = exact or [t for t in cert_types if cname in t["name"]]
+                    if not cands:
+                        avail = ", ".join(t["name"] for t in cert_types)
+                        raise InvalidArgumentError(f"未匹配到可信证明类型「{cname}」，可选：{avail}")
+                    if len(cands) > 1:
+                        raise InvalidArgumentError(f"「{cname}」匹配多个类型：{' / '.join(t['name'] for t in cands)}，请指定完整名称或 manageId")
+                    matched = cands[0]
+                else:
+                    avail = ", ".join(f"{t['manageId']}={t['name']}" for t in cert_types)
+                    raise InvalidArgumentError(f"action=generate 时必须提供 manageId 或 certType，可选：{avail}")
+
+                hist_html = self._raw_request(jar, self._route("cert_history"), method="GET")
+                hist_items = parse_certificates_html(hist_html, mode="history")
+                recent_same = [h for h in hist_items if h["manageId"] == matched["manageId"] or h["type"] == matched["name"]]
+
+                if eff_dry_run:
+                    return self.envelope(
+                        dryRun=True,
+                        executed=False,
+                        preview={
+                            "action": "generate",
+                            "manageId": matched["manageId"],
+                            "certType": matched["name"],
+                        },
+                        recentHistory=recent_same[:3],
+                        hint="已核对可信证明类型（尚未向教务系统申请生成并签章）。待用户确认后传 dryRun=false 正式签发。",
+                    )
+
+                gen_ep = f"{self._route('cert_generate')}?manageid={urllib.parse.quote(matched['manageId'], safe='')}"
+                gen_html = self._raw_request(jar, gen_ep, method="GET", referer=self._route("cert_types"))
+                msg_text = visible_text(gen_html, limit=300)
+
+                # 回查历史生成列表拿到新签发记录及 generationId
+                hist_after_html = self._raw_request(jar, self._route("cert_history"), method="GET")
+                hist_after = parse_certificates_html(hist_after_html, mode="history")
+                latest = next(
+                    (h for h in hist_after if h["manageId"] == matched["manageId"] or h["type"] == matched["name"]),
+                    hist_after[0] if hist_after else None,
+                )
+                return self.envelope(
+                    dryRun=False,
+                    executed=True,
+                    action="generate",
+                    manageId=matched["manageId"],
+                    certType=matched["name"],
+                    serverMessage=msg_text or "已提交生成并签章请求",
+                    record=latest,
+                    hint="可使用返回记录中的 generationId 调用 action='download' 下载带电子签章 PDF。",
+                )
+
+            # action == "download"
+            hist_html = self._raw_request(jar, self._route("cert_history"), method="GET")
+            hist_items = parse_certificates_html(hist_html, mode="history")
+            if not hist_items:
+                raise InvalidArgumentError("当前暂无可信证明历史记录，请先调用 action='generate' 生成并签章")
+
+            gid = (generation_id or "").strip()
+            mid = (manage_id or "").strip()
+            cname = (cert_type or "").strip()
+            target: Optional[dict[str, str]] = None
+            if gid:
+                target = next((h for h in hist_items if h["generationId"] == gid), None)
+                if not target:
+                    raise InvalidArgumentError(f"未在历史生成记录中找到 generationId={gid}")
+            elif mid:
+                target = next((h for h in hist_items if h["manageId"] == mid), None)
+                if not target:
+                    raise InvalidArgumentError(f"历史记录中暂无编号 {mid} 的已签发证明，请先生成并签章")
+            elif cname:
+                target = next((h for h in hist_items if h["type"] == cname or cname in h["type"]), None)
+                if not target:
+                    raise InvalidArgumentError(f"历史记录中暂无「{cname}」，请先生成并签章")
+            else:
+                target = hist_items[0]
+
+            dl_path = target.get("downloadPath") or ""
+            if not dl_path:
+                raise SchemaChangedError("历史记录缺少下载路径", system="jwxt")
+
+            safe_name = re.sub(r"[^\w\u4e00-\u9fff-]+", "_", target["type"] or "certificate").strip("_") or "certificate"
+            date_tag = re.sub(r"[^0-9]+", "", target.get("appliedAt") or "")[:8] or datetime.date.today().strftime("%Y%m%d")
+            gen_tag = (target.get("generationId") or "cert")[:8]
+            default_filename = f"njfu_{safe_name}_{date_tag}_{gen_tag}.pdf"
+
+            if save_path.strip():
+                p = Path(save_path.strip()).expanduser().resolve()
+                if p.exists() and p.is_dir():
+                    out_path = p / default_filename
+                else:
+                    out_path = p if p.suffix.lower() == ".pdf" else p.with_suffix(".pdf")
+            elif save_dir.strip():
+                out_path = Path(save_dir.strip()).expanduser().resolve() / default_filename
+            else:
+                dl_home = Path.home() / "Downloads"
+                base_dir = dl_home if dl_home.exists() else Path.cwd()
+                out_path = base_dir.resolve() / default_filename
+
+            if eff_dry_run:
+                return self.envelope(
+                    dryRun=True,
+                    executed=False,
+                    preview={
+                        "action": "download",
+                        "generationId": target["generationId"],
+                        "certType": target["type"],
+                        "appliedAt": target["appliedAt"],
+                        "savePath": str(out_path),
+                    },
+                    hint="已核对下载目标与保存路径（尚未写入磁盘）。传 dryRun=false 执行下载。",
+                )
+
+            # 对中文参数进行规范 URL 编码
+            parts = urllib.parse.urlsplit(dl_path)
+            qs = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+            encoded_dl = urllib.parse.urlunsplit(("", "", parts.path, urllib.parse.urlencode(qs), ""))
+
+            res = self.request_raw(jar, encoded_dl, method="POST", form_data={}, referer=self._route("cert_history"))
+            if res.status != 200 or not res.body.startswith(b"%PDF"):
+                res = self.request_raw(jar, encoded_dl, method="GET", referer=self._route("cert_history"))
+            if res.status != 200 or not res.body.startswith(b"%PDF"):
+                raise SchemaChangedError(
+                    f"可信证明 PDF 下载未返回有效 PDF 文件（HTTP {res.status}，长度 {len(res.body)}）",
+                    system="jwxt",
+                    http_status=res.status,
+                )
+
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp_path = out_path.with_suffix(out_path.suffix + f".tmp.{os.getpid()}")
+            try:
+                tmp_path.write_bytes(res.body)
+                os.replace(tmp_path, out_path)
+            finally:
+                if tmp_path.exists():
+                    try:
+                        tmp_path.unlink()
+                    except OSError:
+                        pass
+
+            return self.envelope(
+                dryRun=False,
+                executed=True,
+                action="download",
+                generationId=target["generationId"],
+                manageId=target["manageId"],
+                certType=target["type"],
+                appliedAt=target["appliedAt"],
+                savePath=str(out_path),
+                sizeBytes=len(res.body),
+                sha256Prefix=hashlib.sha256(res.body).hexdigest()[:16],
+            )
+
+        return self.authenticated(run)
 
     def fetch_readonly_page(self, *, path: str) -> dict[str, Any]:
         safe_path = validate_safe_jwxt_path(path)

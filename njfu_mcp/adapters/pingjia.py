@@ -6,6 +6,7 @@ import datetime as dt
 import gzip
 import http.cookiejar
 import json
+import random
 import re
 import time
 from typing import Any, Optional
@@ -99,18 +100,84 @@ def parse_rubric_tree(payload: Any) -> dict[str, Any]:
     }
 
 
+def _option_numeric_score(max_score: float, opt: dict[str, Any]) -> float:
+    if max_score <= 0:
+        return 0.0
+    w = float(opt.get("weight") or 0.0)
+    djfz = float(opt.get("score") or 0.0)
+    if w > 0:
+        return round(max_score * (w / 100.0), 4)
+    if djfz > 0:
+        return round(djfz, 4)
+    return 0.0
+
+
+def _solve_target_score_choices(
+    items: list[dict[str, Any]],
+    target_score: float,
+    *,
+    seed_key: str = "",
+) -> dict[str, dict[str, Any]]:
+    """根据用户填写的目标总分，在各客观打分项之间随机自然组合选项以逼近目标分（前提题仍走默认上课）。"""
+    scored_items = [it for it in items if it["evalType"] == 1 and it["maxScore"] > 0 and it["options"]]
+    if not scored_items:
+        return {}
+    rng = random.Random(f"{seed_key}:{target_score}:{time.time_ns()}")
+    max_sum = sum(max(_option_numeric_score(it["maxScore"], o) for o in it["options"]) for it in scored_items)
+    ratio = max(0.0, min(1.0, float(target_score) / max_sum)) if max_sum > 0 else 1.0
+
+    # 初始随机分布在目标比例附近
+    picked_idx: list[int] = []
+    for it in scored_items:
+        opts = it["options"]
+        ideal = it["maxScore"] * ratio
+        best_i = min(range(len(opts)), key=lambda i: abs(_option_numeric_score(it["maxScore"], opts[i]) - ideal))
+        picked_idx.append(best_i)
+
+    def cur_total() -> float:
+        return sum(_option_numeric_score(scored_items[k]["maxScore"], scored_items[k]["options"][picked_idx[k]]) for k in range(len(scored_items)))
+
+    # 乱序坐标下降逼近用户目标分数
+    indices = list(range(len(scored_items)))
+    for _ in range(8):
+        rng.shuffle(indices)
+        improved = False
+        for k in indices:
+            opts = scored_items[k]["options"]
+            base_diff = abs(cur_total() - target_score)
+            cur_i = picked_idx[k]
+            cand_order = list(range(len(opts)))
+            rng.shuffle(cand_order)
+            for cand_i in cand_order:
+                if cand_i == cur_i:
+                    continue
+                picked_idx[k] = cand_i
+                new_diff = abs(cur_total() - target_score)
+                if new_diff + 1e-6 < base_diff:
+                    base_diff = new_diff
+                    cur_i = cand_i
+                    improved = True
+                else:
+                    picked_idx[k] = cur_i
+        if not improved:
+            break
+
+    return {scored_items[k]["zbid"]: scored_items[k]["options"][picked_idx[k]] for k in range(len(scored_items))}
+
+
 def build_save_jdp_payload(
     *,
     course_row: dict[str, Any],
     task_meta: dict[str, Any],
     rubric_payload: dict[str, Any],
     preset: str = "excellent",
+    target_score: Optional[float] = None,
     comment: str = "",
     item_choices: Optional[dict[str, str]] = None,
     avoid_identical: bool = True,
     submit_mode: int = 1,
 ) -> dict[str, Any]:
-    """依据评教指标树和目标策略，构造与前端 saveJdp 完全一致的提交 JSON。"""
+    """依据评教指标树和目标策略（或用户填的目标分数），构造与前端 saveJdp 完全一致的提交 JSON。"""
     parsed = parse_rubric_tree(rubric_payload)
     items = parsed["items"]
     if not items:
@@ -119,6 +186,9 @@ def build_save_jdp_payload(
     preset_idx = SCORE_PRESET_TARGETS.get(preset, 0)
     custom_map = item_choices or {}
     xspjid = str(course_row.get("xspjid") or "")
+    target_opt_map: dict[str, dict[str, Any]] = {}
+    if target_score is not None and not custom_map:
+        target_opt_map = _solve_target_score_choices(items, float(target_score), seed_key=xspjid)
     lib_task_id = str(task_meta.get("taskid") or course_row.get("taskid") or "")
     libid = str(course_row.get("libid") or task_meta.get("libid") or "")
     xnxqid = str(course_row.get("xnxqid") or task_meta.get("xnxqid") or "")
@@ -158,9 +228,13 @@ def build_save_jdp_payload(
                         f"指标【{item['title']}】不支持选项 {override!r}，可选：{[o['level'] for o in opts]}"
                     )
             else:
-                if item["maxScore"] <= 0 and any(o["level"] == "是" for o in opts):
-                    # 前提题（如“老师是否上课”）：默认选“是”
-                    selected_opt = next(o for o in opts if o["level"] == "是")
+                if item["maxScore"] <= 0 and any(o["level"] in ("是", "上课", "正常上课") for o in opts):
+                    # 前提题（如“老师是否上课”）：默认选“是 / 上课”
+                    selected_opt = next(o for o in opts if o["level"] in ("是", "上课", "正常上课"))
+                elif zbid in target_opt_map:
+                    selected_opt = target_opt_map[zbid]
+                    if item["maxScore"] > 0:
+                        scored_indices.append(len(built_results))
                 else:
                     pick = min(preset_idx, len(opts) - 1)
                     selected_opt = opts[pick]
@@ -569,6 +643,7 @@ class PingjiaAdapter(CampusAdapter):
         course_eval_id: str = "",
         course_name: str = "",
         preset: str = "excellent",
+        target_score: Optional[float] = None,
         comment: str = "",
         item_choices: Optional[dict[str, str]] = None,
         avoid_identical: bool = True,
@@ -651,6 +726,7 @@ class PingjiaAdapter(CampusAdapter):
                 task_meta=meta,
                 rubric_payload=raw_rubric,
                 preset=preset,
+                target_score=target_score,
                 comment=comment,
                 item_choices=item_choices,
                 avoid_identical=avoid_identical,

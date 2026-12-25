@@ -4,15 +4,17 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "njfu-mcp"
-version = "0.1.0"
-description = "南京林业大学 MCP 服务器（纯 Python 标准库，零依赖，支持任意标准 MCP AI 客户端）"
+version = "1.0.0"
+description = "南京林业大学 MCP 服务器与稳定 Python SDK（纯 Python 标准库，零依赖，支持任意标准 MCP AI 客户端与 Python 脚本调用）"
 readme = "README.md"
 license = { file = "LICENSE" }
+authors = [{ name = "ZilaiWang", email = "zilaiw957@gmail.com" }]
 requires-python = ">=3.9"
-keywords = ["mcp", "model-context-protocol", "njfu", "campus", "jwxt"]
+keywords = ["mcp", "model-context-protocol", "njfu", "campus", "jwxt", "sdk"]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Education",
+    "Intended Audience :: Developers",
     "License :: Other/Proprietary License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
