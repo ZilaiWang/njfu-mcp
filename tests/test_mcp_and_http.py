@@ -1,4 +1,4 @@
-"""跨平台 MCP 协议测试（STDIO + Streamable HTTP + 60 个工具契约与脱敏自检）。"""
+"""跨平台 MCP 协议测试（STDIO + Streamable HTTP + 61 个工具契约与脱敏自检）。"""
 
 from __future__ import annotations
 
@@ -96,7 +96,7 @@ class TestMcpAndHttp(unittest.TestCase):
             self.assertEqual(c.req("ping")["result"], {})
 
             tools = c.req("tools/list")["result"]["tools"]
-            self.assertEqual(len(tools), 60)
+            self.assertEqual(len(tools), 61)
             self.assertEqual(len(tools), len(TOOLS))
             for t in tools:
                 self.assertEqual(t["inputSchema"]["additionalProperties"], False, t["name"])
@@ -119,6 +119,9 @@ class TestMcpAndHttp(unittest.TestCase):
                 ("njfu_pingjia_submit", {"action": "evaluate_course"}),
                 ("njfu_art_action", {"action": "book", "eventId": 8}),
                 ("njfu_teacher_search", {"profileUrl": "https://evil.example.com/a"}),
+                ("njfu_xz_badminton_status", {"campus": "invalid"}),
+                ("njfu_ehall_email", {"limit": 0}),
+                ("njfu_sjjx_query", {"scope": "xkjs", "section": "bad"}),
             ]
             for name, args in bad_cases:
                 resp = c.call(name, args)

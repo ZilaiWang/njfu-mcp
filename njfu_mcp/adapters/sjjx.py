@@ -173,18 +173,53 @@ class SjjxAdapter(CampusAdapter):
         self,
         *,
         scope: str = "overview",
+        section: str = "notices",
         limit: int = 20,
     ) -> dict[str, Any]:
-        """只读查询实践教学综合管理平台：overview=子平台总览 / cxcy=大学生创新训练(大创)项目与报告 / xkjs=学科竞赛通知与资讯 / messages=大创系统站内信。"""
+        """只读查询实践教学综合管理平台：overview=子平台总览 / cxcy=大创项目与报告 / xkjs=学科竞赛通知与资讯 / messages=大创站内信。"""
         valid = ("overview", "cxcy", "xkjs", "messages")
         if scope not in valid:
             raise InvalidArgumentError("scope 仅支持 " + " / ".join(valid))
+        if section not in ("notices", "promotions", "news", "all"):
+            raise InvalidArgumentError("section 仅支持 notices / promotions / news / all")
 
         lim = max(1, min(50, int(limit or 20)))
 
         def action(jar: http.cookiejar.CookieJar) -> dict[str, Any]:
-            platforms = self._login_and_list_platforms(jar)
             op = self._opener_factory(jar, follow_redirects=True)
+
+            # scope == "xkjs": 学科竞赛网站通知公告（默认只拉 notices 快速返回，避免串行拉多栏目耗时过长）
+            if scope == "xkjs":
+                out_xkjs: dict[str, list[dict[str, Any]]] = {}
+                if section in ("notices", "all"):
+                    req_notice = urllib.request.Request(
+                        f"{XKJS_ORIGIN}/NoticeBulletin4Index/Search/",
+                        data=urllib.parse.urlencode({"pageIndex": 1, "pageSize": lim}).encode("utf-8"),
+                        headers={
+                            "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+                            "X-Requested-With": "XMLHttpRequest",
+                            "Referer": f"{XKJS_ORIGIN}/XKJS/NJFU/NoticeBulletin",
+                        },
+                        method="POST",
+                    )
+                    rn = fetch_url(op, req_notice, timeout=HTTP_TIMEOUT, system="sjjx", check_maintenance=False)
+                    out_xkjs["notices"] = parse_xkjs_list_html(_decode_body(rn.body), base_url=XKJS_ORIGIN)[:lim]
+
+                for key, path in (("promotions", "/XKJS/NJFU/JSXC"), ("news", "/XKJS/NJFU/News")):
+                    if section not in (key, "all"):
+                        continue
+                    if out_xkjs:
+                        time.sleep(0.15)
+                    rx = fetch_url(op, f"{XKJS_ORIGIN}{path}", timeout=HTTP_TIMEOUT, system="sjjx", check_maintenance=False)
+                    out_xkjs[key] = parse_xkjs_list_html(_decode_body(rx.body), base_url=XKJS_ORIGIN)[:lim]
+                return self.envelope(
+                    scope="xkjs",
+                    section=section,
+                    summary={k: len(v) for k, v in out_xkjs.items()},
+                    **out_xkjs,
+                )
+
+            platforms = self._login_and_list_platforms(jar)
 
             if scope == "overview":
                 return self.envelope(
@@ -238,29 +273,6 @@ class SjjxAdapter(CampusAdapter):
                     **data,
                 )
 
-            # scope == "xkjs": 学科竞赛网站通知公告（AJAX 列表）+ 竞赛宣传 / 新闻动态
-            out_xkjs: dict[str, list[dict[str, Any]]] = {}
-            req_notice = urllib.request.Request(
-                f"{XKJS_ORIGIN}/NoticeBulletin4Index/Search/",
-                data=urllib.parse.urlencode({"pageIndex": 1, "pageSize": lim}).encode("utf-8"),
-                headers={
-                    "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
-                    "X-Requested-With": "XMLHttpRequest",
-                    "Referer": f"{XKJS_ORIGIN}/XKJS/NJFU/NoticeBulletin",
-                },
-                method="POST",
-            )
-            rn = fetch_url(op, req_notice, timeout=HTTP_TIMEOUT, system="sjjx", check_maintenance=False)
-            out_xkjs["notices"] = parse_xkjs_list_html(_decode_body(rn.body), base_url=XKJS_ORIGIN)[:lim]
-
-            for key, path in (("promotions", "/XKJS/NJFU/JSXC"), ("news", "/XKJS/NJFU/News")):
-                time.sleep(0.15)
-                rx = fetch_url(op, f"{XKJS_ORIGIN}{path}", timeout=HTTP_TIMEOUT, system="sjjx", check_maintenance=False)
-                out_xkjs[key] = parse_xkjs_list_html(_decode_body(rx.body), base_url=XKJS_ORIGIN)[:lim]
-            return self.envelope(
-                scope="xkjs",
-                summary={k: len(v) for k, v in out_xkjs.items()},
-                **out_xkjs,
-            )
+            return self.envelope(scope=scope)
 
         return self.authenticated(action)

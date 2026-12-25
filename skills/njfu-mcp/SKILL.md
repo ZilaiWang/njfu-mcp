@@ -1,11 +1,11 @@
 ---
 name: njfu-mcp
-description: "南京林业大学校园助手。只要用户问到或要办以下任何事情，哪怕未提学校或系统名，均优先启用：课表、明天有课吗、早八、第几周、空教室、成绩、绩点、考试、考场、学分、评教、满意度问卷、超星、学习通、水杉、网课作业、DDL、大创、学科竞赛、毕业论文、电子凭证、荣誉证书、在读证明、学费、住宿费、欠费、请假、销假、续假、假批了没、饭卡、余额、消费账单、电费、宿舍电量、剩多少度电、洗浴余额、缴费订单、通知公告、待办、日程、找书、借书、续借、还书、图书馆余座、靠窗空座、研修间、学习时长统计、约羽毛球、新庄羽毛球、淮安羽毛球、空场、艺术演出、抢票、约班车、班车时间、第二课堂、志愿学时、青林活动、社团、在线报修、宿舍报修、查老师、导师主页、校园账号登录或验证码。"
+description: "南京林业大学校园助手。只要用户问到或要办以下任何事情，哪怕未提学校或系统名，均优先启用：课表、明天有课吗、早八、第几周、空教室、成绩、绩点、考试、考场、学分、评教、满意度问卷、超星、学习通、水杉、网课作业、DDL、大创、学科竞赛、毕业论文、电子凭证、荣誉证书、在读证明、学费、住宿费、欠费、请假、销假、续假、假批了没、饭卡、余额、消费账单、电费、宿舍电量、剩多少度电、洗浴余额、缴费订单、通知公告、校内邮箱、未读邮件、待办、日程、找书、借书、续借、还书、图书馆余座、靠窗空座、研修间、学习时长统计、约羽毛球、新庄羽毛球、白马羽毛球、淮安羽毛球、空场、艺术演出、抢票、约班车、班车时间、第二课堂、志愿学时、青林活动、社团、在线报修、宿舍报修、查老师、导师主页、校园账号登录或验证码。"
 ---
 
 # 南京林业大学校园助手 (`njfu-mcp`)
 
-共 60 个工具，直接调用返回实时结果，勿让用户自行打开网页查询。详细参数见 [references/tools.md](./references/tools.md)。
+共 61 个工具，直接调用返回实时结果，勿让用户自行打开网页查询。详细参数见 [references/tools.md](./references/tools.md)。
 
 ## 必须遵守的规则
 
@@ -47,8 +47,8 @@ description: "南京林业大学校园助手。只要用户问到或要办以下
 | **图书馆** | 借阅 / 找书 / 复本位置 / **续借** | `njfu_lib_profile` / `njfu_lib_loans` / `njfu_lib_search` → `njfu_lib_book_detail` / `njfu_lib_action` | 续借或取消预约须确认 |
 | | 图书馆余座 / 靠窗空座 / 5F 研修间 | `njfu_seat_rooms` / `njfu_lib_spaces` | 仅只读查询，不支持预约 |
 | | 信用分 / 打卡 / 学习时长统计 | `njfu_seat_status` | 默认不扣暂离，按需再问 |
-| **文体与门户** | **新庄羽毛球**空场 / **约场与取消** | `njfu_xz_badminton_status` + `njfu_xz_badminton_grid` → `njfu_xz_badminton_action` | 先查下周空场与公告，确认后提交 |
+| **文体与门户** | **新庄 / 白马羽毛球**空场 / **约场与取消** | `njfu_xz_badminton_status` + `njfu_xz_badminton_grid` → `njfu_xz_badminton_action` | 白马校区传 `campus="baima"`；先查下周空场与公告，确认后提交 |
 | | **淮安羽毛球**空场 / **约场与候补** | `njfu_badminton_status` + `njfu_badminton_grid` → `njfu_badminton_action` | 先查规则与空场，确认后提交 |
 | | **艺术演出**列表 / 余座 / **选座与退座** | `njfu_art_events` → `njfu_art_action` | 先查场次与余座，确认后选座或退座 |
-| | 通知公告 / 待办 / 日程 / 教师主页 | `njfu_ehall_notices` / `njfu_ehall_tasks` / `njfu_ehall_schedule` / `njfu_teacher_search` | 教师主页公开免登，传 `profileUrl` 看完整简介 |
+| | 通知公告 / 校内邮箱 / 待办 / 日程 / 教师主页 | `njfu_ehall_notices` / `njfu_ehall_email` / `njfu_ehall_tasks` / `njfu_ehall_schedule` / `njfu_teacher_search` | 教师主页公开免登，传 `profileUrl` 看完整简介 |
 | **诊断与认证** | 状态检查 / 登录 / 验证码 / 续期 | `njfu_status` / `njfu_login_begin` / `njfu_login_verify` / `njfu_refresh_login` | 排障先调 `njfu_status` |

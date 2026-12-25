@@ -19,6 +19,7 @@ from .base import CampusAdapter
 
 PINGJIA_ORIGIN = "https://pingjia.njfu.edu.cn"
 PINGJIA_CAS_SERVICE = f"{PINGJIA_ORIGIN}/caslogin"
+_BJ_TZ = dt.timezone(dt.timedelta(hours=8))
 
 # 评分档位预设（匹配 leveljson 中的选项权重/文案）
 SCORE_PRESET_TARGETS: dict[str, int] = {
@@ -45,7 +46,7 @@ def _fmt_ts_ms(ms: Any) -> str:
         v = float(ms)
         if v > 1e11:
             v /= 1000.0
-        return dt.datetime.fromtimestamp(v).strftime("%Y-%m-%d %H:%M")
+        return dt.datetime.fromtimestamp(v, tz=_BJ_TZ).strftime("%Y-%m-%d %H:%M")
     except (ValueError, TypeError, OSError):
         return str(ms)
 

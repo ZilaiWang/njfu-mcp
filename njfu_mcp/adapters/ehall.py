@@ -23,6 +23,9 @@ EHALL_HOME = "/sopcb/"
 
 _P_COMMON = "YXM9MSZwPTEmbT1OJg__"
 _P_PORTAL = "YXM9MiZ0PTUmZD0xMzMmcD0xJmY9NDQmbT1OJg__"
+_P_EMAIL = "YXM9MiZ0PTUmZD05NyZwPTEmZj0yMiZtPU4m"
+_P_EMAIL_JUMP = "YXM9MTAwMDAwMCZwPTEmbT1OJg__"
+_BJ_TZ = datetime.timezone(datetime.timedelta(hours=8))
 
 CAMPUS_ENDPOINTS = (
     {"id": "uia", "name": "统一身份认证", "url": "https://uia.njfu.edu.cn/authserver/login"},
@@ -45,7 +48,7 @@ def _format_ms_ts(raw_ts: Any) -> str:
         ms = int(str(raw_ts).strip())
         if ms <= 0:
             return ""
-        dt = datetime.datetime.fromtimestamp(ms / 1000.0)
+        dt = datetime.datetime.fromtimestamp(ms / 1000.0, tz=_BJ_TZ)
         return dt.strftime("%Y-%m-%d %H:%M")
     except (ValueError, OSError, OverflowError):
         return ""
@@ -160,6 +163,75 @@ def parse_calendar_events_payload(payload: Any) -> list[dict[str, Any]]:
                 }
             )
     return events
+
+
+def parse_email_summary_payload(
+    unread_payload: Any,
+    msg_payload: Any,
+    jump_payload: Any = None,
+    *,
+    profile_email: str = "",
+    limit: int = 20,
+) -> dict[str, Any]:
+    """解析融合门户校内邮箱未读计数与近期收件摘要。"""
+    bound = True
+    bind_hint = ""
+    if isinstance(jump_payload, dict) and str(jump_payload.get("result")) == "0":
+        reason = str(jump_payload.get("reason") or "").strip()
+        if "未绑定" in reason:
+            bound = False
+            bind_hint = reason
+
+    unread_count = 0
+    if isinstance(unread_payload, dict) and isinstance(unread_payload.get("data"), dict):
+        ud = unread_payload["data"]
+        for k in ("unreadCount", "unReadCount", "count", "unread", "total"):
+            if ud.get(k) not in (None, ""):
+                try:
+                    unread_count = int(ud[k])
+                    break
+                except (TypeError, ValueError):
+                    pass
+
+    raw_list: list[Any] = []
+    if isinstance(msg_payload, dict):
+        d = msg_payload.get("data")
+        if isinstance(d, list):
+            raw_list = d
+        elif isinstance(d, dict):
+            for k in ("list", "items", "records", "emails", "messages"):
+                if isinstance(d.get(k), list):
+                    raw_list = d[k]
+                    break
+
+    messages: list[dict[str, Any]] = []
+    for item in raw_list[: max(1, limit)]:
+        if not isinstance(item, dict):
+            continue
+        raw_time = item.get("sendTime") or item.get("sendDate") or item.get("receiveTime") or item.get("createTime") or item.get("time") or ""
+        t_str = _format_ms_ts(raw_time) if str(raw_time).isdigit() and len(str(raw_time)) >= 12 else str(raw_time).strip()
+        messages.append(
+            {
+                "id": str(item.get("id") or item.get("uid") or item.get("msgId") or "").strip(),
+                "subject": str(item.get("subject") or item.get("title") or item.get("mailSubject") or "").strip(),
+                "sender": str(item.get("sender") or item.get("from") or item.get("senderName") or item.get("fromAddress") or "").strip(),
+                "time": t_str,
+                "unread": bool(item.get("unread") or item.get("isRead") in (0, "0", False)),
+                "summary": _clean(str(item.get("summary") or item.get("content") or item.get("abstract") or ""))[:160],
+            }
+        )
+
+    if messages and unread_count == 0:
+        unread_count = sum(1 for m in messages if m["unread"])
+
+    return {
+        "email": profile_email,
+        "bound": bound,
+        "unreadCount": unread_count,
+        "count": len(messages),
+        "messages": messages,
+        **({"hint": f"{bind_hint.rstrip('！!。.')}，如需通过门户查看收件箱请先在融合门户首页「我的邮件-邮箱绑定」完成一次绑定。"} if not bound else {}),
+    }
 
 
 def parse_calendar_categories_payload(payload: Any) -> list[dict[str, Any]]:
@@ -458,6 +530,46 @@ class EhallAdapter(CampusAdapter):
                 except Exception:
                     out["ics"] = None
             return self.envelope(**out)
+
+        return self.authenticated(action)
+
+    def get_email(self, *, limit: int = 20) -> dict[str, Any]:
+        """只读查询融合门户校内邮箱绑定状态、未读邮件数与近期收件摘要。"""
+        lim = max(1, min(50, int(limit or 20)))
+
+        def action(jar: http.cookiejar.CookieJar) -> dict[str, Any]:
+            profile_email = ""
+            try:
+                uinfo = self._ehall_json(jar, "/sopplus/_web/portal/api/user/loginInfo.rst", {"_p": _P_COMMON})
+                if isinstance(uinfo, dict) and isinstance(uinfo.get("data"), dict):
+                    profile_email = str(uinfo["data"].get("email") or "").strip()
+            except Exception:
+                pass
+
+            unread_raw = self._ehall_json(jar, "/sopplus/_web/customized/email/loadUnreadCount.jsp", {"_p": _P_EMAIL})
+            msg_raw = self._ehall_json(
+                jar,
+                "/sopplus/_web/user/api/email/getEmailMsg.rst",
+                {"_p": _P_EMAIL, "selectType": "list"},
+            )
+            jump_raw: Any = None
+            try:
+                jump_raw = self._ehall_json(
+                    jar,
+                    "/sopplus/_web/customized/email/jumpToEmail.jsp",
+                    {"_p": _P_EMAIL_JUMP, "alias": ""},
+                )
+            except Exception:
+                pass
+
+            parsed = parse_email_summary_payload(
+                unread_raw,
+                msg_raw,
+                jump_raw,
+                profile_email=profile_email,
+                limit=lim,
+            )
+            return self.envelope(**parsed)
 
         return self.authenticated(action)
 

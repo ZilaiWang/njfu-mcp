@@ -11,7 +11,15 @@ import urllib.parse
 import urllib.request
 
 from ..auth import EHALL_SERVICE, UiaAuthManager
-from ..errors import AuthExpiredError, InvalidArgumentError, SchemaChangedError
+from ..errors import (
+    AuthExpiredError,
+    InvalidArgumentError,
+    MaintenanceError,
+    NetworkError,
+    NjfuError,
+    RateLimitedError,
+    SchemaChangedError,
+)
 from ..http_client import HTTP_TIMEOUT, fetch_url
 from ..webvpn import resolve_webvpn_base
 from .base import CampusAdapter
@@ -135,9 +143,11 @@ class ZzdyAdapter(CampusAdapter):
             },
         )
         res = fetch_url(op, req, timeout=HTTP_TIMEOUT, system="zzdy", check_maintenance=False)
-        if res.status in (401, 403):
+        if res.status == 401:
             self._clear_token()
             raise AuthExpiredError("可信电子凭证平台令牌已过期", system="zzdy")
+        if res.status == 403:
+            raise NjfuError("当前账号无权访问该可信电子凭证接口", kind="access_denied", system="zzdy", http_status=403)
         try:
             return json.loads(_decode_body(res.body))
         except json.JSONDecodeError as e:
@@ -161,6 +171,15 @@ class ZzdyAdapter(CampusAdapter):
         def action(jar: http.cookiejar.CookieJar) -> dict[str, Any]:
             self._ensure_login(jar)
             out: dict[str, Any] = {"viaWebVpn": True, "scope": scope, "page": pg, "limit": ps}
+            section_errors: dict[str, str] = {}
+
+            def _handle_section_err(sec: str, err: Exception) -> None:
+                # 认证失效、网络故障或限流必须向上抛出，绝不伪装成空列表
+                if isinstance(err, (AuthExpiredError, NetworkError, RateLimitedError)):
+                    raise err
+                if scope != "all":
+                    raise err
+                section_errors[sec] = str(err)
 
             if scope in ("all", "templates"):
                 try:
@@ -181,7 +200,8 @@ class ZzdyAdapter(CampusAdapter):
                         for r in parsed["records"]
                         if isinstance(r, dict)
                     ]
-                except Exception:
+                except Exception as e:
+                    _handle_section_err("templates", e)
                     out["templateTotal"] = 0
                     out["templates"] = []
 
@@ -191,7 +211,8 @@ class ZzdyAdapter(CampusAdapter):
                     parsed = parse_zzdy_page(raw)
                     out["downloadTotal"] = parsed["total"]
                     out["downloads"] = parsed["records"]
-                except Exception:
+                except Exception as e:
+                    _handle_section_err("downloads", e)
                     out["downloadTotal"] = 0
                     out["downloads"] = []
 
@@ -215,7 +236,8 @@ class ZzdyAdapter(CampusAdapter):
                     ]
                     out["certificateCount"] = len(mine)
                     out["certificates"] = mine
-                except Exception:
+                except Exception as e:
+                    _handle_section_err("certificates", e)
                     out["certificateCount"] = 0
                     out["certificates"] = []
 
@@ -225,10 +247,13 @@ class ZzdyAdapter(CampusAdapter):
                     parsed = parse_zzdy_page(raw)
                     out["orderTotal"] = parsed["total"]
                     out["orders"] = parsed["records"]
-                except Exception:
+                except Exception as e:
+                    _handle_section_err("orders", e)
                     out["orderTotal"] = 0
                     out["orders"] = []
 
+            if section_errors:
+                out["sectionErrors"] = section_errors
             return self.envelope(**out)
 
         return self.authenticated(action)

@@ -19,6 +19,7 @@ from .base import CampusAdapter
 
 NLZHXG_ORIGIN = "https://nlzhxg.njfu.edu.cn"
 NLZHXG_CAS_SERVICE = f"{NLZHXG_ORIGIN}/?app=home&cas=1&weCom=2"
+_BJ_TZ = dt.timezone(dt.timedelta(hours=8))
 
 
 def _decode_body(body: bytes) -> str:
@@ -34,7 +35,7 @@ def _fmt_ts(sec: Any) -> str:
     if sec in (None, "", 0):
         return ""
     try:
-        return dt.datetime.fromtimestamp(float(sec)).strftime("%Y-%m-%d %H:%M")
+        return dt.datetime.fromtimestamp(float(sec), tz=_BJ_TZ).strftime("%Y-%m-%d %H:%M")
     except (ValueError, TypeError, OSError):
         return str(sec)
 

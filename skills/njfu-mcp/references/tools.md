@@ -1,4 +1,4 @@
-# `njfu-mcp` 全部 60 个工具参数速查（按 7 大领域归类）
+# `njfu-mcp` 全部 61 个工具参数速查（按 7 大领域归类）
 
 标 `*` 表示必填参数；所有日期格式为 `YYYY-MM-DD`，日期时间格式为 `YYYY-MM-DD HH:MM`，学年学期格式为 `YYYY-YYYY-[1|2|3]`（例如 `2026-2027-1`）。
 
@@ -35,7 +35,7 @@
 | 工具名 | 参数 | 说明 |
 | :--- | :--- | :--- |
 | `njfu_chaoxing_query` | `scope(courses\|works\|notices)`, `courseName(str)`, `courseId(str)`, `includeEnded(bool)`, `onlyPending(bool)`, `limit(int)` | 超星泛雅 / 水杉一体化教学平台：课程列表、作业与考试（含未交统计）、学习通知 |
-| `njfu_sjjx_query` | `scope(overview\|cxcy\|xkjs\|messages)`, `limit(int)` | 实践教学综合管理平台：子平台总览、大创项目/报告/成果/站内信、学科竞赛通知资讯 |
+| `njfu_sjjx_query` | `scope(overview\|cxcy\|xkjs\|messages)`, `section(notices\|promotions\|news\|all)`, `limit(int)` | 实践教学综合管理平台：子平台总览、大创项目/报告/成果/站内信、学科竞赛通知资讯（`xkjs` 默认仅查 `notices`） |
 | `njfu_zzdy_query` | `scope(all\|templates\|downloads\|certificates\|orders)`, `page(int)`, `limit(int)` | 可信电子凭证平台（经 WebVPN 校内外通用）：可办理证明模板、下载记录、荣誉证书与打印订单 |
 
 ## 4. 学工请假与第二课堂（8 个）
@@ -79,13 +79,13 @@
 | `njfu_seat_status` | `dateFrom(str)`, `dateTo(str)`, `includeStats(bool=true)`, `deductTempLeave(bool=false)`, `page(int)`, `limit(int)` | 经 WebVPN 查信用分、当前有效预约、历史记录与学习时长统计；传 `deductTempLeave=true` 温和限频扣除暂离 |
 | `njfu_lib_spaces` | `kind(study_room\|projector)`, `date(str)`, `keyword(str)`, `startTime(HH:MM)`, `endTime(HH:MM)`, `onlyAvailable(bool)` | 经 WebVPN 查图书馆 5F 研修间与投影仪空间实时空闲时段、人数/时长规则及个人预约记录（仅只读查询） |
 
-## 7. 文体演出预约与融合门户（13 个）
+## 7. 文体演出预约与融合门户（14 个）
 
 | 工具名 | 参数 | 说明 |
 | :--- | :--- | :--- |
-| `njfu_xz_badminton_status` | 无 | 新庄校区羽毛球馆开放公告、下周可约日期范围、个人预约记录与系统通知 |
-| `njfu_xz_badminton_grid` | `date(str)`, `venue(str)`, `onlyAvailable(bool)` | 新庄校区羽毛球馆（1-9号场）与综合羽毛球馆（10-15号场）实时空场余量（默认下周一） |
-| `njfu_xz_badminton_action` | `action*(book\|cancel)`, `date(str)`, `startTime(str)`, `courtNo(str)`, `reservationId(str)`, `dryRun(bool=true)` | 新庄校区羽毛球场地预约或取消；默认 `dryRun=true` |
+| `njfu_xz_badminton_status` | `campus(xinzhuang\|baima)` | 新庄 / 白马校区羽毛球馆开放公告、下周可约日期范围、个人预约记录与系统通知 |
+| `njfu_xz_badminton_grid` | `campus(xinzhuang\|baima)`, `date(str)`, `venue(str)`, `onlyAvailable(bool)` | 新庄（1-9/10-15 号场）或白马校区羽毛球馆实时空场余量（默认下周一） |
+| `njfu_xz_badminton_action` | `campus(xinzhuang\|baima)`, `action*(book\|cancel)`, `date(str)`, `startTime(str)`, `courtNo(str)`, `reservationId(str)`, `dryRun(bool=true)` | 新庄 / 白马校区羽毛球场地预约或取消；默认 `dryRun=true` |
 | `njfu_badminton_status` | `page(int)`, `limit(int)` | 淮安校区本周/今日配额、剩余取消次数、封禁状态、规则、我的预约、候补与通知 |
 | `njfu_badminton_grid` | `date(str)`, `courtId(int)`, `onlyAvailable(bool)`, `studentOnly(bool)` | 淮安校区开放日期与各场地实时空场网格（默认仅看学生可约场地） |
 | `njfu_badminton_action` | `action*(book\|cancel\|join_waitlist\|cancel_waitlist\|confirm_waitlist\|read_notifications)`, `courtId(int)`, `date(str)`, `slots(array)`, `bookingId(int)`, `waitlistId(int)`, `dryRun(bool=true)` | 淮安校区预约、取消、候补与通知已读；默认 `dryRun=true` |
@@ -95,4 +95,5 @@
 | `njfu_ehall_notices` | `scope(dept\|school\|columns)`, `site(str)`, `column(str)`, `limit(int)` | 所属学院通知公告 / 南林要闻 / 列出全校可查站点栏目 |
 | `njfu_ehall_tasks` | `scope(all\|todo\|done\|apply\|track)`, `page(int)`, `limit(int)`, `includeApaas(bool=true)` | 全校统一待阅办 / 已阅办 / 我的申请 / 流程跟踪，默认合并 aPaaS 全校流程待办 |
 | `njfu_ehall_schedule` | `startDate(str)`, `endDate(str)`, `includeCategories(bool=true)`, `includeIcs(bool=false)` | 融合门户「我的日程」指定日期范围内的个人与共享日历事件及分类 |
+| `njfu_ehall_email` | `limit(int)` | 融合门户校内邮箱绑定状态、未读邮件数与近期收件摘要 |
 | `njfu_teacher_search` | `name(str)`, `department(str)`, `discipline(str)`, `title(str)`, `profileUrl(str)`, `page(int)`, `limit(int)` | 公开检索官方教师主页（无需登录）；传 `profileUrl` 读取完整简介、研究方向与邮箱 |

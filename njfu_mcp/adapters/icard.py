@@ -343,6 +343,9 @@ class IcardAdapter(CampusAdapter):
         super().__init__(auth, origin=origin, service_url=EHALL_SERVICE, opener_factory=opener_factory)
         self._token: str = ""
         self._token_exp: float = 0.0
+        # 进程内 10 分钟电费分组与楼栋清单缓存，减少新庄/全校区重复拉目录耗时
+        self._dorm_groups_cache: tuple[float, list[dict[str, str]]] = (0.0, [])
+        self._buildings_cache: dict[str, tuple[float, dict[str, str], list[dict[str, str]]]] = {}
 
     def _clear_token(self) -> None:
         self._token = ""
@@ -503,7 +506,11 @@ class IcardAdapter(CampusAdapter):
         return self.authenticated(action)
 
     def _load_dorm_groups(self, jar: http.cookiejar.CookieJar) -> list[dict[str, str]]:
-        """优先从官方 /config/campus_data.json 读取实时电费分组，失败时回退内置清单。"""
+        """优先从官方 /config/campus_data.json 读取实时电费分组（10 分钟内存缓存），失败时回退内置清单。"""
+        now = time.monotonic()
+        cached_at, cached_groups = self._dorm_groups_cache
+        if cached_groups and (now - cached_at) < 600.0:
+            return [dict(g) for g in cached_groups]
         op = self._opener_factory(jar, follow_redirects=True)
         try:
             res = fetch_url(op, f"{self.origin}/config/campus_data.json", timeout=HTTP_TIMEOUT, system="icard", check_maintenance=False)
@@ -529,12 +536,17 @@ class IcardAdapter(CampusAdapter):
                             }
                         )
             if groups:
-                return groups
+                self._dorm_groups_cache = (now, groups)
+                return [dict(g) for g in groups]
         except Exception:
             pass
         return [dict(g) for g in DORM_ELECTRICITY_GROUPS]
 
     def _fetch_group_buildings(self, jar: http.cookiejar.CookieJar, feeitemid: str) -> tuple[dict[str, str], list[dict[str, str]]]:
+        now = time.monotonic()
+        cached = self._buildings_cache.get(feeitemid)
+        if cached and (now - cached[0]) < 600.0:
+            return cached[1], cached[2]
         d0 = self._post_form_json(jar, "/charge/feeitem/getThirdData", {"feeitemid": feeitemid, "type": "select", "level": "0"})
         campuses = (d0.get("map") or {}).get("data") or []
         if not campuses or not isinstance(campuses[0], dict):
@@ -546,6 +558,8 @@ class IcardAdapter(CampusAdapter):
             {"feeitemid": feeitemid, "type": "select", "level": "1", "campus": c0.get("value", "")},
         )
         blds = [b for b in ((d1.get("map") or {}).get("data") or []) if isinstance(b, dict)]
+        if blds:
+            self._buildings_cache[feeitemid] = (now, c0, blds)
         return c0, blds
 
     def get_electricity(

@@ -803,48 +803,52 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "njfu_xz_badminton_status",
-        "title": "新庄校区羽毛球馆状态与预约记录",
-        "description": "只读查询新庄校区羽毛球馆开放公告、下周可约日期范围、个人预约记录与系统通知。",
-        "inputSchema": {
-            "type": "object",
-            "properties": {},
-            "additionalProperties": False,
-        },
-        "annotations": {"title": "新庄校区羽毛球馆状态与预约记录", **READ_ONLY_ANNOTATIONS},
-    },
-    {
-        "name": "njfu_xz_badminton_grid",
-        "title": "新庄校区羽毛球场地余量查询",
-        "description": "只读查询新庄校区羽毛球馆（1-9号场）与综合羽毛球馆（10-15号场）指定日期各时段余量与费用（默认查下周一）。",
+        "title": "新庄 / 白马校区羽毛球馆状态与预约记录",
+        "description": "只读查询新庄校区或白马校区羽毛球馆开放公告、下周可约日期范围、个人预约记录与系统通知（campus=xinzhuang 默认新庄，campus=baima 查白马）。",
         "inputSchema": {
             "type": "object",
             "properties": {
+                "campus": {"type": "string", "enum": ["xinzhuang", "baima"], "description": "校区：xinzhuang=新庄校区(默认) / baima=白马校区。"},
+            },
+            "additionalProperties": False,
+        },
+        "annotations": {"title": "新庄 / 白马校区羽毛球馆状态与预约记录", **READ_ONLY_ANNOTATIONS},
+    },
+    {
+        "name": "njfu_xz_badminton_grid",
+        "title": "新庄 / 白马校区羽毛球场地余量查询",
+        "description": "只读查询新庄校区（羽毛球馆 1-9 号场 / 综合羽毛球馆 10-15 号场）或白马校区羽毛球馆指定日期各时段余量与费用（默认查下周一）。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "campus": {"type": "string", "enum": ["xinzhuang", "baima"], "description": "校区：xinzhuang=新庄校区(默认) / baima=白马校区。"},
                 "date": {"type": "string", "pattern": DATE_RE, "description": "日期 YYYY-MM-DD，省略默认查下周一。"},
                 "venue": {"type": "string", "maxLength": 30, "description": "可选：馆区或场地号筛选（羽毛球馆 / 综合羽毛球馆 / 场地号如 3）。"},
                 "onlyAvailable": {"type": "boolean", "description": "是否仅返回可预约场地，默认 false。"},
             },
             "additionalProperties": False,
         },
-        "annotations": {"title": "新庄校区羽毛球场地余量查询", **READ_ONLY_ANNOTATIONS},
+        "annotations": {"title": "新庄 / 白马校区羽毛球场地余量查询", **READ_ONLY_ANNOTATIONS},
     },
     {
         "name": "njfu_xz_badminton_action",
-        "title": "新庄校区羽毛球预约 / 取消",
-        "description": "预约或取消新庄校区羽毛球场地：book=预约场地 / cancel=取消预约。默认 dryRun=true 仅核对不提交，用户确认后传 dryRun=false 提交。",
+        "title": "新庄 / 白马校区羽毛球预约 / 取消",
+        "description": "预约或取消新庄校区或白马校区羽毛球场地：book=预约场地 / cancel=取消预约。默认 dryRun=true 仅核对不提交，用户确认后传 dryRun=false 提交。",
         "inputSchema": {
             "type": "object",
             "properties": {
+                "campus": {"type": "string", "enum": ["xinzhuang", "baima"], "description": "校区：xinzhuang=新庄校区(默认) / baima=白马校区。"},
                 "action": {"type": "string", "enum": ["book", "cancel"], "description": "操作类型：book / cancel。"},
                 "date": {"type": "string", "pattern": DATE_RE, "description": "预约日期 YYYY-MM-DD（book 必填）。"},
                 "startTime": {"type": "string", "maxLength": 20, "description": "时段开始时间如 17:15（book 必填）。"},
-                "courtNo": {"type": "string", "maxLength": 8, "description": "场地号 1-15（book 必填）。"},
+                "courtNo": {"type": "string", "maxLength": 8, "description": "场地号（book 必填，新庄为 1-15）。"},
                 "reservationId": {"type": "string", "maxLength": 64, "description": "预约记录 ID（cancel 必填，可先查 njfu_xz_badminton_status）。"},
                 "dryRun": {"type": "boolean", "description": "是否仅核对暂不提交，默认 true。"},
             },
             "required": ["action"],
             "additionalProperties": False,
         },
-        "annotations": {"title": "新庄校区羽毛球预约 / 取消", **WRITE_ACT_ANNOTATIONS},
+        "annotations": {"title": "新庄 / 白马校区羽毛球预约 / 取消", **WRITE_ACT_ANNOTATIONS},
     },
     {
         "name": "njfu_sjyr_profile",
@@ -962,6 +966,19 @@ TOOLS: list[dict[str, Any]] = [
         "annotations": {"title": "融合门户我的日程", **READ_ONLY_ANNOTATIONS},
     },
     {
+        "name": "njfu_ehall_email",
+        "title": "校内邮箱未读与收件摘要",
+        "description": "只读查询融合门户校内邮箱绑定状态、未读邮件数与近期收件摘要（未绑定邮箱时返回明确提示）。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "limit": {"type": "integer", "minimum": 1, "maximum": 50, "description": "最多返回邮件条数，默认 20。"},
+            },
+            "additionalProperties": False,
+        },
+        "annotations": {"title": "校内邮箱未读与收件摘要", **READ_ONLY_ANNOTATIONS},
+    },
+    {
         "name": "njfu_chaoxing_query",
         "title": "超星泛雅 / 水杉一体化教学云平台",
         "description": "只读查询超星泛雅与水杉一体化教学平台：courses=课程列表(默认) / works=课程作业与考试(含未交统计) / notices=学习通知。",
@@ -1050,11 +1067,16 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "njfu_sjjx_query",
         "title": "实践教学综合管理平台",
-        "description": "只读查询实践教学综合管理平台：overview=子平台总览(毕业论文/大创/学科竞赛，默认) / cxcy=大学生创新训练(大创)项目、季度报告、中期、结题与成果 / xkjs=学科竞赛通知与资讯 / messages=大创系统站内信。",
+        "description": "只读查询实践教学综合管理平台：overview=子平台总览(毕业论文/大创/学科竞赛，默认) / cxcy=大学生创新训练(大创)项目、季度报告、中期、结题与成果 / xkjs=学科竞赛通知与资讯（默认仅拉 notices 最快，可按 section 扩展） / messages=大创系统站内信。",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "scope": {"type": "string", "enum": ["overview", "cxcy", "xkjs", "messages"], "description": "查询范围，默认 overview。"},
+                "section": {
+                    "type": "string",
+                    "enum": ["notices", "promotions", "news", "all"],
+                    "description": "仅 scope=xkjs 时生效：notices=竞赛通知(默认，最快) / promotions=竞赛宣传 / news=竞赛新闻 / all=全部栏目。",
+                },
                 "limit": {"type": "integer", "minimum": 1, "maximum": 50, "description": "每类返回条数上限，默认 20。"},
             },
             "additionalProperties": False,
@@ -1248,6 +1270,7 @@ class CampusService:
         libseat: Optional[LibseatAdapter] = None,
         teacher: Optional[TeacherAdapter] = None,
         sports: Optional[SportsAdapter] = None,
+        bmsports: Optional[SportsAdapter] = None,
         sjyr: Optional[SjyrAdapter] = None,
         repair: Optional[RepairAdapter] = None,
         chaoxing: Optional[ChaoxingAdapter] = None,
@@ -1268,7 +1291,8 @@ class CampusService:
         self.bus = bus or BusAdapter(self.auth)
         self.libseat = libseat or LibseatAdapter(self.auth)
         self.teacher = teacher or TeacherAdapter()
-        self.sports = sports or SportsAdapter(self.auth)
+        self.sports = sports or SportsAdapter(self.auth, campus="xinzhuang")
+        self.bmsports = bmsports or SportsAdapter(self.auth, campus="baima")
         self.sjyr = sjyr or SjyrAdapter(self.auth)
         self.repair = repair or RepairAdapter(self.auth)
         self.chaoxing = chaoxing or ChaoxingAdapter(self.auth)
@@ -1330,6 +1354,7 @@ class CampusService:
             "njfu_repair_submit": self._tool_repair_submit,
             "njfu_ehall_tasks": self._tool_ehall_tasks,
             "njfu_ehall_schedule": self._tool_ehall_schedule,
+            "njfu_ehall_email": self._tool_ehall_email,
             "njfu_chaoxing_query": self._tool_chaoxing_query,
             "njfu_zzdy_query": self._tool_zzdy_query,
             "njfu_pay_query": self._tool_pay_query,
@@ -1705,18 +1730,21 @@ class CampusService:
             limit=int(args.get("limit") or 16),
         )
 
-    def _tool_xz_badminton_status(self, _args: dict[str, Any]) -> dict[str, Any]:
-        return self.sports.get_status()
+    def _sports_adapter(self, campus: Optional[str]) -> SportsAdapter:
+        return self.bmsports if campus == "baima" else self.sports
+
+    def _tool_xz_badminton_status(self, args: dict[str, Any]) -> dict[str, Any]:
+        return self._sports_adapter(args.get("campus")).get_status()
 
     def _tool_xz_badminton_grid(self, args: dict[str, Any]) -> dict[str, Any]:
-        return self.sports.get_grid(
+        return self._sports_adapter(args.get("campus")).get_grid(
             date=args.get("date") or "",
             venue=args.get("venue") or "",
             only_available=bool(args.get("onlyAvailable")),
         )
 
     def _tool_xz_badminton_action(self, args: dict[str, Any]) -> dict[str, Any]:
-        return self.sports.sports_action(
+        return self._sports_adapter(args.get("campus")).sports_action(
             action=str(args["action"]),
             date=args.get("date") or "",
             start_time=args.get("startTime") or "",
@@ -1783,6 +1811,9 @@ class CampusService:
             include_ics=bool(args.get("includeIcs")),
         )
 
+    def _tool_ehall_email(self, args: dict[str, Any]) -> dict[str, Any]:
+        return self.ehall.get_email(limit=int(args.get("limit") or 20))
+
     def _tool_chaoxing_query(self, args: dict[str, Any]) -> dict[str, Any]:
         return self.chaoxing.query(
             scope=args.get("scope") or "courses",
@@ -1832,6 +1863,7 @@ class CampusService:
     def _tool_sjjx_query(self, args: dict[str, Any]) -> dict[str, Any]:
         return self.sjjx.query(
             scope=args.get("scope") or "overview",
+            section=args.get("section") or "notices",
             limit=int(args.get("limit") or 20),
         )
 

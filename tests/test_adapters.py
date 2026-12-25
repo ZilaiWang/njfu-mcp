@@ -12,7 +12,11 @@ from njfu_mcp.adapters.chaoxing import (
     parse_chaoxing_notices_payload,
     parse_chaoxing_works_html,
 )
-from njfu_mcp.adapters.ehall import parse_calendar_events_payload, parse_taskcenter_payload
+from njfu_mcp.adapters.ehall import (
+    parse_calendar_events_payload,
+    parse_email_summary_payload,
+    parse_taskcenter_payload,
+)
 from njfu_mcp.adapters.icard import _building_matches, parse_charge_orders, parse_electricity_reading
 from njfu_mcp.adapters.jwxt import parse_datalist_table, parse_profile_html, validate_safe_jwxt_path
 from njfu_mcp.adapters.libseat import parse_libic_spaces_payload
@@ -20,7 +24,7 @@ from njfu_mcp.adapters.pingjia import build_save_jdp_payload
 from njfu_mcp.adapters.repair import _build_multipart_file
 from njfu_mcp.adapters.sjjx import parse_kyxl_grid_html, parse_xkjs_list_html
 from njfu_mcp.adapters.sjyr import parse_sjyr_user_detail
-from njfu_mcp.adapters.sports import next_week_dates, parse_sports_grid_payload
+from njfu_mcp.adapters.sports import SPORTS_CAMPUS_CONFIG, next_week_dates, parse_sports_grid_payload
 from njfu_mcp.adapters.teacher import parse_teacher_search_payload
 from njfu_mcp.adapters.zzdy import parse_zzdy_page
 from njfu_mcp.errors import InvalidArgumentError
@@ -68,6 +72,25 @@ class TestCoreAdapters(unittest.TestCase):
         evts = parse_calendar_events_payload([{"date": "2026-12-25", "events": [{"schedule": {"id": 1, "title": "组会"}}]}])
         self.assertEqual(evts[0]["title"], "组会")
 
+        mail_unbound = parse_email_summary_payload(
+            {"result": "1", "data": {}},
+            {"result": "1", "data": []},
+            {"result": "0", "reason": "未绑定邮箱！", "data": []},
+        )
+        self.assertFalse(mail_unbound["bound"])
+        self.assertEqual(mail_unbound["unreadCount"], 0)
+        self.assertIn("未绑定", mail_unbound["hint"])
+
+        mail_bound = parse_email_summary_payload(
+            {"result": "1", "data": {"unreadCount": 2}},
+            {"result": "1", "data": [{"id": "m1", "subject": "选课提醒", "sender": "教务处", "isRead": 0}]},
+            {"result": "1", "data": []},
+            profile_email="u@njfu.edu.cn",
+        )
+        self.assertTrue(mail_bound["bound"])
+        self.assertEqual(mail_bound["unreadCount"], 2)
+        self.assertEqual(mail_bound["messages"][0]["subject"], "选课提醒")
+
         sp = parse_libic_spaces_payload(
             {"ret": 1, "data": [{"name": "8A505", "open": ["07:30", "22:00"], "ts": [{"start": "2026-12-24 14:00", "end": "2026-12-24 16:00"}]}]},
             date="2026-12-24", start_time="09:00", end_time="11:00", only_available=True,
@@ -80,6 +103,14 @@ class TestCoreAdapters(unittest.TestCase):
             date_str="2026-12-28", only_available=True,
         )
         self.assertEqual(grid["slots"][0]["courts"][0]["venue"], "综合羽毛球馆")
+        self.assertEqual(SPORTS_CAMPUS_CONFIG["baima"]["prefix"], "/mj_njfu_bm")
+        self.assertFalse(SPORTS_CAMPUS_CONFIG["baima"]["require_password"])
+        bm_grid = parse_sports_grid_payload(
+            {"code": "1000", "date": [{"ssk": "18:00", "esk": "19:00", "data": [{"sitenum": "10", "status": "1", "setmoneys": "0"}]}]},
+            date_str="2026-12-28", campus_label="白马校区",
+        )
+        self.assertEqual(bm_grid["campus"], "白马校区")
+        self.assertEqual(bm_grid["slots"][0]["courts"][0]["venue"], "羽毛球馆")
 
         self.assertEqual(parse_sjyr_user_detail({"data": {"phone": "13812345678"}})["phone"], "138****5678")
         body, hdr = _build_multipart_file("file", "a.jpg", b"\xff\xd8", "image/jpeg")
