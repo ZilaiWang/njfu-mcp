@@ -207,6 +207,10 @@ elec = client.electricity(campus="新庄校区", building="9栋", room="9301")
 works = client.call("njfu_chaoxing_query", scope="works", onlyPending=True)
 ```
 
+在仓库根目录运行 `python examples/electricity_history.py` 可离线回放合成读数，查看余量统计和模拟提醒。首次读数低于或等于阈值时提醒，恢复到阈值以上后可再次触发。
+
+[示例](examples/electricity_history.py)中每个房间的每个电表各用一个 `MeterHistory`，用读数中的 `feeitemid` 和 `building` 原值选择电表（同一缴费项目可能有多个楼栋选项）。按时间顺序将上面的 `elec` 传给 `history.observe(elec)`。SDK 抛出 `NjfuError` 时跳过本次采集。只有金额的读数也会跳过。统计仅覆盖本次运行中的有效样本，平均余量为样本算术平均值。
+
 ---
 
 ## 🧰 全部工具列表（共 63 个）
