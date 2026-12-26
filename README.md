@@ -332,6 +332,36 @@ works = client.call("njfu_chaoxing_query", scope="works", onlyPending=True)
 
 ---
 
+## 私有日历订阅（可选 SDK 示例）
+
+使用源码版，先完成 SDK 登录。在仓库根目录按学期分别运行 [生成脚本](examples/calendar_feed.py)，先核对脚本顶部示例作息（每节 45 分钟）。输出目录请放在仓库外，仅供本人访问。
+
+```sh
+python -m examples.calendar_feed 2030-2031-1 courses "$HOME/.njfu-calendar"
+python -m examples.calendar_feed 2030-2031-1 exams "$HOME/.njfu-calendar"
+```
+
+直接导入文件只得到一次快照。要自动刷新，可在个人服务器用系统定时任务每天错开运行两条命令，固定工作目录和 Python 环境。脚本本身不开端口。用已有的个人 HTTPS 服务只读提供这两个文件，例如以下 Caddy 片段放在**仅本人设备能访问的私网 HTTPS 站点**内（需可信证书）。请替换目录，授予服务账号最小读取权限。
+
+```caddyfile
+handle /courses.ics {
+    root * /private/path/to/.njfu-calendar
+    file_server
+}
+handle /exams.ics {
+    root * /private/path/to/.njfu-calendar
+    file_server
+}
+```
+
+在 Unix 上新目录权限为 0700，每次原子替换生成的新文件为 0600。可用专用账号生成文件，另在隔离容器中以相同 UID 运行静态服务，只读挂载输出目录，不挂载 SDK 配置。单独对旧文件授权会在刷新时失效。先验证非授权设备无法访问，并在第二次刷新后复查访问权限。不要开放公网或暴露 SDK 配置。
+
+日历客户端选择「通过网址订阅」，分别填写 `https://calendar.example.invalid/courses.ics` 和 `https://calendar.example.invalid/exams.ics`（换成自己的私网域名）。刷新周期由客户端决定，云端代抓的客户端可能无法访问私网。
+
+有学校调课通知时，可在定时脚本里调用 `refresh(client, term, "courses", directory, teaching_days=规则函数)`。规则函数接收原授课日（date），返回实际日期列表，停课返回空列表。考试不受影响。
+
+课表按教学周历展开，不含未排课和临时调整。考试须有课程名称、完整年月日和起止时间。无数据或解析出错时保留旧文件，请检查定时任务退出状态，尤其是取消全部考试、登录过期和换学期时。换学期需更新命令中的学期参数。
+
 ## 免责声明与开源协议
 
 - 本项目为南京林业大学学生开源工具，与学校官方无隶属关系，仅供个人学习与便捷查询使用。请合理控制查询频率，遵守校园信息系统相关管理规定。
