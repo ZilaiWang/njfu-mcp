@@ -209,6 +209,32 @@ works = client.call("njfu_chaoxing_query", scope="works", onlyPending=True)
 
 ---
 
+### 按校方通知处理停课与补课
+
+源码示例 [teaching_days](examples/teaching_days.py) 在本地展开 SDK 的理论课表。以下为虚构通知，日期请按本学期、所在校区的正式通知填写，勿直接套用法定节假日。仅在教务尚未调整时使用。
+
+```python
+from datetime import date, timedelta
+from examples.teaching_days import teaching_days
+
+closed = {date(2030, 5, 1)}
+makeup = {date(2030, 5, 4): date(2030, 5, 1)}  # 实际上课日 -> 原教学日
+
+def actual_dates(course, weeks):
+    for number in course["classWeek"]:
+        week = weeks[number]
+        start = date.fromisoformat(week["startDate"])
+        end = date.fromisoformat(week["endDate"])
+        day = start + timedelta(days=(course["weekday"] - start.isoweekday()) % 7)
+        if day <= end:
+            yield from teaching_days(day, closed=closed, makeup=makeup)
+
+# weeks = {w["week"]: w for w in client.calendar(semester=term)["weeks"]}
+# 对同一学期 client.schedule(semester=term)["courses"] 的每行调用 actual_dates(course, weeks)
+```
+
+`closed` 仅取消当日原课。若补课当天要替换原课，把补课日也加入 `closed`。若原教学日不在集合中，则保留原课并额外补课。单门调课、考试安排请另按实际通知处理。
+
 ## 🧰 全部工具列表（共 63 个）
 
 <details open>
