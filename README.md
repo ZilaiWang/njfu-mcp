@@ -207,6 +207,12 @@ elec = client.electricity(campus="新庄校区", building="9栋", room="9301")
 works = client.call("njfu_chaoxing_query", scope="works", onlyPending=True)
 ```
 
+[成绩变动提醒示例](examples/grade_changes.py)：在仓库根目录运行 `python -m examples.grade_changes`，
+用模拟数据演示首次静默、分学期去重和新增/更正提醒，不联网、不发送消息。
+接入已有客户端时，为每个账号单独创建一个 `GradeTracker()`，在同一进程中重复调用
+`tracker.check(client, "2025-2026-1")`。状态仅在内存中保存，重启后重新建立基线。
+同一学期按课程编号和成绩文本去重：例如 80 改为 85 会提醒，再改回 80 不重复提醒。
+
 ---
 
 ## 🧰 全部工具列表（共 63 个）
