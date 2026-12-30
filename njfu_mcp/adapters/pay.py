@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import gzip
 import http.cookiejar
 import json
 import os
@@ -17,21 +16,12 @@ from ..auth import EHALL_SERVICE, UiaAuthManager
 from ..errors import AuthExpiredError, InvalidArgumentError, SchemaChangedError
 from ..http_client import HTTP_TIMEOUT, fetch_url
 from ..smcrypto import hmac_sm3, sm2_encrypt_c1c3c2, sm3_hash, sm4_cbc_decrypt, sm4_cbc_encrypt
-from .base import CampusAdapter
+from .base import CampusAdapter, decode_http_body as _decode_body
 
 PAY_ORIGIN = "https://pay.njfu.edu.cn"
 PAY_GATEWAY = f"{PAY_ORIGIN}/paygateway"
 PAY_CAS_SERVICE = f"{PAY_GATEWAY}/sso.jsp"
 PAY_PUBKEY_SALT = "paygateway-sm2-pk-salt-2026"
-
-
-def _decode_body(body: bytes) -> str:
-    if body[:2] == b"\x1f\x8b":
-        try:
-            body = gzip.decompress(body)
-        except OSError:
-            pass
-    return body.decode("utf-8", "replace")
 
 
 def verify_pay_pubkey(pubkey_hex: str, sign_hex: str) -> bool:

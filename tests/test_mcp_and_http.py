@@ -158,12 +158,12 @@ class TestMcpAndHttp(unittest.TestCase):
             self.assertEqual(c.close(), 0)
 
     def test_python_sdk_surface(self) -> None:
-        self.assertEqual(__version__, "1.0.0")
+        self.assertTrue(__version__)
         client = NjfuClient(config_dir=self.cfg_dir)
         self.assertEqual(len(client.list_tools()), 64)
         st = client.status()
         self.assertEqual(Path(st["configDir"]).resolve(), self.cfg_dir.resolve())
-        self.assertEqual(st["server"]["version"], "1.0.0")
+        self.assertEqual(st["server"]["version"], __version__)
         with self.assertRaises(InvalidArgumentError):
             client.call("njfu_jw_certificate_action", action="generate")
         with self.assertRaises(InvalidArgumentError):

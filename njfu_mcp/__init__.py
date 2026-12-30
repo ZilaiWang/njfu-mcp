@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 SERVER_NAME = "njfu-mcp"
 SERVER_TITLE = "南京林业大学 MCP"
 

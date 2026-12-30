@@ -30,7 +30,6 @@ STATUS_SPECS = (
     ("credential.json", "credential", True, "缺失：传账号密码调 njfu_login_begin，或运行 njfu-mcp --login"),
     ("cas-jar.txt", "session", True, "缺失：首次登录自动创建"),
     ("auth-state.json", "state", True, None),
-    ("config.json", "config", False, None),
 )
 
 
@@ -41,7 +40,6 @@ class ConfigPaths:
     cas_jar: Path
     auth_state: Path
     pending_2fa: Path
-    config: Path
     lock_file: Path
 
 
@@ -62,7 +60,6 @@ def get_paths(config_dir: Optional[str | Path] = None) -> ConfigPaths:
         cas_jar=root / "cas-jar.txt",
         auth_state=root / "auth-state.json",
         pending_2fa=root / "pending-2fa.json",
-        config=root / "config.json",
         lock_file=root / "auth.lock",
     )
 
@@ -149,12 +146,6 @@ def save_credential(student_no: str, password: str, paths: Optional[ConfigPaths]
         mode=0o600,
     )
     return p.credential
-
-
-def load_user_config(paths: Optional[ConfigPaths] = None) -> dict[str, Any]:
-    p = paths or get_paths()
-    data = load_json_safe(p.config, default={})
-    return data if isinstance(data, dict) else {}
 
 
 def load_auth_state(paths: Optional[ConfigPaths] = None) -> dict[str, Any]:

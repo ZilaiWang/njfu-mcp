@@ -16,7 +16,7 @@ import urllib.parse
 from ..auth import UiaAuthManager, ZHXG_SERVICE
 from ..errors import AuthExpiredError, InvalidArgumentError, NjfuError, SchemaChangedError
 from ..http_client import HttpResponse
-from .base import CampusAdapter
+from .base import CampusAdapter, mask_phone
 
 ZHXG_ORIGIN = "https://zhxgxt.njfu.edu.cn"
 ZHXG_DOMAIN = "zhxgxt.njfu.edu.cn"
@@ -55,20 +55,6 @@ def swms_base64_encode(value: str, *, suffix: Optional[str] = None) -> str:
     return f"swms121{swapped}{bzw}".replace("=", "sdhs")
 
 
-def swms_base64_decode(value: str) -> str:
-    """智慧学工参数解码（swmsbase64）。"""
-    if not value:
-        return value
-    s = str(value)
-    if not s.startswith("swms121"):
-        return s
-    body = s[len("swms121") :].replace("sdhs", "=")
-    if len(body) <= 1:
-        return ""
-    swapped = body[:-1].translate(_SWMS_SWAP)
-    return base64.b64decode(swapped.encode("ascii")).decode("utf-8")
-
-
 def swms_encode_params(data: dict[str, Any]) -> dict[str, Any]:
     """对请求表单/查询参数做 swmsbase64 编码。"""
     encoded: dict[str, Any] = {}
@@ -80,16 +66,6 @@ def swms_encode_params(data: dict[str, Any]) -> dict[str, Any]:
         else:
             encoded[k] = swms_base64_encode(str(v))
     return encoded
-
-
-def mask_phone(phone: str) -> str:
-    """手机号 3+4 脱敏（例如 138****8000）。"""
-    s = re.sub(r"\s+", "", phone or "")
-    if re.fullmatch(r"1\d{10}", s):
-        return s[:3] + "****" + s[-4:]
-    if len(s) >= 7:
-        return s[:3] + "****" + s[-2:]
-    return s
 
 
 def _clean_html(raw: str) -> str:

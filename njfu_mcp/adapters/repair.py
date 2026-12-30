@@ -9,14 +9,13 @@ import os
 import urllib.parse
 import urllib.request
 import uuid
-from typing import Any, Optional
+from typing import Any
 
 from ..errors import InvalidArgumentError, SchemaChangedError
 from ..http_client import HTTP_TIMEOUT, fetch_url
+from .base import mask_phone as _mask_phone
 from .bus import (
-    APAAS_ORIGIN,
     BusAdapter,
-    _mask_phone,
     parse_workflow_rows,
 )
 

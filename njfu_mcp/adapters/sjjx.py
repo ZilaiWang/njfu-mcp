@@ -2,20 +2,19 @@
 
 from __future__ import annotations
 
-import gzip
 import html as htmllib
 import http.cookiejar
 import json
 import re
 import time
-from typing import Any, Optional
+from typing import Any
 import urllib.parse
 import urllib.request
 
 from ..auth import EHALL_SERVICE, UiaAuthManager
 from ..errors import AuthExpiredError, InvalidArgumentError, SchemaChangedError
 from ..http_client import HTTP_TIMEOUT, fetch_url
-from .base import CampusAdapter
+from .base import CampusAdapter, decode_http_body as _decode_body
 
 SJJX_ORIGIN = "https://sjjx.njfu.edu.cn"
 SJJX_CAS_LOGIN = f"{SJJX_ORIGIN}/pt/UnifiedAuth/CAS2Login"
@@ -23,15 +22,6 @@ SJJX_HOME_URL = f"{SJJX_ORIGIN}/pt/System/Home/Index"
 SJJX_PLATFORMS_URL = f"{SJJX_ORIGIN}/pt/System/Platform/GetEffectivePlatformList"
 KYXL_ORIGIN = "https://kyxl.njfu.edu.cn"
 XKJS_ORIGIN = f"{SJJX_ORIGIN}/js"
-
-
-def _decode_body(body: bytes) -> str:
-    if body[:2] == b"\x1f\x8b":
-        try:
-            body = gzip.decompress(body)
-        except OSError:
-            pass
-    return body.decode("utf-8", "replace")
 
 
 def _clean_text(raw: str) -> str:

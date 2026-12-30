@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import base64
 import datetime
-import gzip
 import http.cookiejar
 import json
 import re
@@ -16,7 +14,13 @@ import urllib.request
 from ..auth import EHALL_SERVICE, UiaAuthManager
 from ..errors import AuthExpiredError, InvalidArgumentError, SchemaChangedError
 from ..http_client import HTTP_TIMEOUT, fetch_url
-from .base import CampusAdapter
+from .base import (
+    CampusAdapter,
+    decode_http_body as _decode_body,
+    decode_jwt_exp as _decode_jwt_exp,
+    mask_phone as _mask_phone,
+    validate_iso_date as _validate_date,
+)
 
 ICARD_ORIGIN = "https://icard.njfu.edu.cn"
 ICARD_DOMAIN = "icard.njfu.edu.cn"
@@ -27,8 +31,6 @@ ICARD_SSO_URL = (
     "%253Fname%253DcampusCard%2526visitor%253D0%2526appId%253D14%2526synAccessSource%253Dpc"
     "%2526source%253Dpc%2526type%253Dapp%26type%3Durl"
 )
-
-_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 _BILL_TYPE_MAP = {
     "all": "",
@@ -62,22 +64,6 @@ _CN_NUM_MAP = {
     "二": "2",
     "一": "1",
 }
-
-
-def _decode_body(body: bytes) -> str:
-    if body[:2] == b"\x1f\x8b":
-        try:
-            body = gzip.decompress(body)
-        except OSError:
-            pass
-    return body.decode("utf-8", "replace")
-
-
-def _mask_phone(val: Any) -> str:
-    s = re.sub(r"\s+", "", str(val or ""))
-    if re.fullmatch(r"1\d{10}", s):
-        return s[:3] + "****" + s[-4:]
-    return s
 
 
 def _normalize_building_text(text: str) -> str:
@@ -201,20 +187,6 @@ def parse_charge_orders(payload: Any, feeitem_names: Optional[dict[str, str]] = 
     return {"count": len(items), "orders": items}
 
 
-def _decode_jwt_exp(token: str) -> float:
-    parts = (token or "").split(".")
-    if len(parts) != 3:
-        return time.time() + 1800
-    payload = parts[1] + "=" * (-len(parts[1]) % 4)
-    try:
-        obj = json.loads(base64.urlsafe_b64decode(payload.encode("ascii")).decode("utf-8", "replace"))
-        if isinstance(obj, dict) and obj.get("exp"):
-            return float(obj["exp"])
-    except Exception:
-        pass
-    return time.time() + 1800
-
-
 def _fen_to_yuan(val: Any) -> float:
     try:
         return round(float(val or 0) / 100.0, 2)
@@ -317,17 +289,6 @@ def parse_icard_stats(payload: Any) -> dict[str, float]:
         "income": _fen_to_yuan(d.get("income")),
         "expenses": _fen_to_yuan(d.get("expenses")),
     }
-
-
-def _validate_date(val: str, name: str) -> str:
-    s = (val or "").strip()
-    if not _DATE_RE.match(s):
-        raise InvalidArgumentError(f"{name} 格式须为 YYYY-MM-DD（例如 2026-12-01）")
-    try:
-        datetime.date.fromisoformat(s)
-    except ValueError as e:
-        raise InvalidArgumentError(f"{name} 不是合法日期：{s}") from e
-    return s
 
 
 class IcardAdapter(CampusAdapter):

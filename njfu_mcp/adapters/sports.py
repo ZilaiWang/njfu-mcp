@@ -35,9 +35,6 @@ SPORTS_CAMPUS_CONFIG: dict[str, dict[str, Any]] = {
         "require_password": False,
     },
 }
-SPORTS_LOGIN_JSP = f"{SPORTS_ORIGIN}/mj_njfu/publicForWard/forwordJsp?url=console/page/login"
-SPORTS_FORWARD_URL = f"{SPORTS_ORIGIN}/mj_njfu/publicForWard/forWard"
-SPORTS_NOTICE_URL = f"{SPORTS_ORIGIN}/mj_njfu/loginAPI/getGGDataInfo"
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _WEEKDAY_NAMES = ("星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日")

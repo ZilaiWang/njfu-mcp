@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import datetime as dt
-import gzip
 import http.cookiejar
 import json
-import re
 import time
 from typing import Any, Optional
 import urllib.parse
@@ -15,20 +13,11 @@ import urllib.request
 from ..auth import EHALL_SERVICE, UiaAuthManager
 from ..errors import AuthExpiredError, InvalidArgumentError, SchemaChangedError
 from ..http_client import HTTP_TIMEOUT, fetch_url
-from .base import CampusAdapter
+from .base import CampusAdapter, decode_http_body as _decode_body
 
 NLZHXG_ORIGIN = "https://nlzhxg.njfu.edu.cn"
 NLZHXG_CAS_SERVICE = f"{NLZHXG_ORIGIN}/?app=home&cas=1&weCom=2"
 _BJ_TZ = dt.timezone(dt.timedelta(hours=8))
-
-
-def _decode_body(body: bytes) -> str:
-    if body[:2] == b"\x1f\x8b":
-        try:
-            body = gzip.decompress(body)
-        except OSError:
-            pass
-    return body.decode("utf-8", "replace")
 
 
 def _fmt_ts(sec: Any) -> str:

@@ -13,13 +13,12 @@ from typing import Any, Optional
 import urllib.parse
 
 from ..auth import EHALL_SERVICE, UiaAuthManager
-from ..errors import AuthExpiredError, InvalidArgumentError, MaintenanceError, NetworkError, NjfuError, SchemaChangedError
+from ..errors import InvalidArgumentError, MaintenanceError, NetworkError, NjfuError, SchemaChangedError
 from ..http_client import HttpResponse, PROBE_TIMEOUT, fetch_url
 from .base import CampusAdapter, utc_local_now_iso
 
 EHALL_ORIGIN = "https://ehall.njfu.edu.cn"
 EHALL_DOMAIN = "ehall.njfu.edu.cn"
-EHALL_HOME = "/sopcb/"
 
 _P_COMMON = "YXM9MSZwPTEmbT1OJg__"
 _P_PORTAL = "YXM9MiZ0PTUmZD0xMzMmcD0xJmY9NDQmbT1OJg__"

@@ -2,33 +2,23 @@
 
 from __future__ import annotations
 
-import gzip
 import html as htmllib
 import http.cookiejar
 import json
 import re
 import time
-from typing import Any, Optional
+from typing import Any
 import urllib.parse
 import urllib.request
 
 from ..auth import EHALL_SERVICE, UiaAuthManager
 from ..errors import AuthExpiredError, InvalidArgumentError, SchemaChangedError
 from ..http_client import HTTP_TIMEOUT, fetch_url
-from .base import CampusAdapter
+from .base import CampusAdapter, decode_http_body as _decode_body
 
 CHAOXING_SSO_URL = "https://fysso.chaoxing.com/cassso/tonjfu?refer=https://njfu.fanya.chaoxing.com/portal"
 CHAOXING_ORIGIN = "https://njfu.fanya.chaoxing.com"
 CHAOXING_DOMAIN = "chaoxing.com"
-
-
-def _decode_body(body: bytes) -> str:
-    if body[:2] == b"\x1f\x8b":
-        try:
-            body = gzip.decompress(body)
-        except OSError:
-            pass
-    return body.decode("utf-8", "replace")
 
 
 def _clean_text(raw: str) -> str:

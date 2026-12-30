@@ -32,7 +32,7 @@ from ..webvpn import (
     rewrite_url_to_webvpn,
     unwrap_uia_cas_redirect,
 )
-from .base import CampusAdapter
+from .base import CampusAdapter, validate_iso_date
 
 LIBSEAT_HOST = "libseat.njfu.edu.cn"
 LIBSEAT_ORIGIN = f"https://{LIBSEAT_HOST}"
@@ -168,15 +168,7 @@ def _today_str() -> str:
 
 def _validate_date(val: str, field: str = "date") -> str:
     s = (val or "").strip()
-    if not s:
-        return _today_str()
-    if not _DATE_RE.match(s):
-        raise InvalidArgumentError(f"{field} 须为 YYYY-MM-DD 格式")
-    try:
-        datetime.date.fromisoformat(s)
-    except ValueError as e:
-        raise InvalidArgumentError(f"{field} 不是合法日期：{s}") from e
-    return s
+    return validate_iso_date(s, field) if s else _today_str()
 
 
 def _validate_hhmm(val: str, field: str) -> str:

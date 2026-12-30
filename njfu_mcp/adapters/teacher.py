@@ -2,17 +2,16 @@
 
 from __future__ import annotations
 
-import gzip
 import html as htmllib
 import json
 import re
-from typing import Any, Optional
+from typing import Any
 import urllib.parse
 import urllib.request
 
 from ..errors import InvalidArgumentError, SchemaChangedError
 from ..http_client import HTTP_TIMEOUT, build_opener, fetch_url
-from .base import utc_local_now_iso
+from .base import decode_http_body as _decode_body, utc_local_now_iso
 
 TEACHER_ORIGIN = "https://teacher.njfu.edu.cn"
 TEACHER_QUERY_URL = f"{TEACHER_ORIGIN}/_wp3services/generalQuery?queryObj=teacherHome"
@@ -33,15 +32,6 @@ _RETURN_INFOS = json.dumps(
     ],
     ensure_ascii=False,
 )
-
-
-def _decode_body(body: bytes) -> str:
-    if body[:2] == b"\x1f\x8b":
-        try:
-            body = gzip.decompress(body)
-        except OSError:
-            pass
-    return body.decode("utf-8", "replace")
 
 
 def _clean_text(raw: str) -> str:
@@ -129,13 +119,7 @@ def parse_teacher_profile_html(html_text: str, *, profile_url: str = "") -> dict
 
     # 提取右侧各结构化栏目（个人简介 / 研究方向 / 教学情况 / 科研项目 / 研究成果 / 获奖情况 等）
     sections: list[dict[str, str]] = []
-    sec_pattern = re.compile(
-        r'<div[^>]*class=["\'][^"\']*post1[^"\']*["\'][^>]*>\s*'
-        r'<div[^>]*class=["\'][^"\']*tt[^"\']*["\'][^>]*>.*?<span[^>]*class=["\'][^"\']*title[^"\']*["\'][^>]*>(.*?)</span>.*?</div>\s*'
-        r'<div[^>]*class=["\'][^"\']*con[^"\']*["\'][^>]*>(.*?)</div>\s*</div>',
-        re.S | re.I,
-    )
-    # 由于 con 内部可能嵌套 cont div，改用按 post1 分块精准提取
+    # 按 post1 分块精准提取（兼容 con 内部嵌套 cont div）
     post_blocks = re.split(r'(?=<div[^>]*class=["\'][^"\']*post\s+post1\b)', src_html, flags=re.I)
     for blk in post_blocks[1:]:
         t_m = re.search(r'<span[^>]*class=["\'][^"\']*title[^"\']*["\'][^>]*>(.*?)</span>', blk, re.S | re.I)

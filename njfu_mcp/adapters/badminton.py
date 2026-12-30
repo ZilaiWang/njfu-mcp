@@ -14,25 +14,13 @@ import uuid
 from ..auth import EHALL_SERVICE, UiaAuthManager
 from ..errors import AuthExpiredError, InvalidArgumentError, SchemaChangedError
 from ..http_client import HTTP_TIMEOUT, fetch_url
-from .base import CampusAdapter
+from .base import CampusAdapter, validate_iso_date as _validate_date
 
 HAYMQ_ORIGIN = "https://haymq.njfu.edu.cn"
 HAYMQ_DOMAIN = "haymq.njfu.edu.cn"
 HAYMQ_API_BASE = "/api/v1"
 
-_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _TIME_RE = re.compile(r"^\d{2}:\d{2}$")
-
-
-def _validate_date(val: str) -> str:
-    s = (val or "").strip()
-    if not _DATE_RE.match(s):
-        raise InvalidArgumentError("date 格式须为 YYYY-MM-DD（例如 2026-12-22）")
-    try:
-        datetime.date.fromisoformat(s)
-    except ValueError as e:
-        raise InvalidArgumentError(f"date 不是合法日期：{s}") from e
-    return s
 
 
 def normalize_slots(raw_slots: Any) -> list[dict[str, str]]:

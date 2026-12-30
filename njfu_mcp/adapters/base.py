@@ -1,23 +1,77 @@
-"""校园子系统适配器基类：统一封装会话续期、请求处理与响应信封。"""
+"""校园子系统适配器基类与公共工具：统一会话续期、请求封装、gzip 解码、脱敏与校验。"""
 
 from __future__ import annotations
 
+import base64
+import datetime
+import gzip
 import http.cookiejar
 import json
+import re
 import time
 from typing import Any, Callable, Optional, TypeVar
 import urllib.parse
 import urllib.request
 
 from ..auth import UiaAuthManager
-from ..errors import AuthExpiredError, SchemaChangedError
+from ..errors import AuthExpiredError, InvalidArgumentError
 from ..http_client import HTTP_TIMEOUT, HttpResponse, build_opener, fetch_url
 
 T = TypeVar("T")
+_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 def utc_local_now_iso() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S%z")
+
+
+def decode_http_body(body: bytes) -> str:
+    """自动解压 gzip 响应体并按 UTF-8 解码。"""
+    if body[:2] == b"\x1f\x8b":
+        try:
+            body = gzip.decompress(body)
+        except OSError:
+            pass
+    return body.decode("utf-8", "replace")
+
+
+def mask_phone(val: Any) -> str:
+    """手机号脱敏（11 位按 3+4 保留，已含星号原样返回）。"""
+    s = re.sub(r"\s+", "", str(val or ""))
+    if "*" in s:
+        return s
+    if re.fullmatch(r"1\d{10}", s):
+        return s[:3] + "****" + s[-4:]
+    if len(s) >= 7:
+        return s[:3] + "****" + s[-2:]
+    return s
+
+
+def validate_iso_date(val: str, field: str = "date") -> str:
+    """校验 YYYY-MM-DD 合法日期字符串。"""
+    s = (val or "").strip()
+    if not _ISO_DATE_RE.match(s):
+        raise InvalidArgumentError(f"{field} 格式须为 YYYY-MM-DD")
+    try:
+        datetime.date.fromisoformat(s)
+    except ValueError as e:
+        raise InvalidArgumentError(f"{field} 不是合法日期：{s}") from e
+    return s
+
+
+def decode_jwt_exp(token: str, default_ttl: float = 1800.0) -> float:
+    """解析 JWT 过期时间戳（不输出明文 token，解析失败回退默认 TTL）。"""
+    parts = (token or "").split(".")
+    if len(parts) != 3:
+        return time.time() + default_ttl
+    pad = parts[1] + "=" * (-len(parts[1]) % 4)
+    try:
+        obj = json.loads(base64.urlsafe_b64decode(pad.encode("ascii")).decode("utf-8", "replace"))
+        if isinstance(obj, dict) and obj.get("exp"):
+            return float(obj["exp"])
+    except Exception:
+        pass
+    return time.time() + default_ttl
 
 
 class CampusAdapter:
@@ -99,39 +153,6 @@ class CampusAdapter:
         if self.is_unauthenticated(res):
             raise AuthExpiredError(f"{self.system_id} 会话失效，需续期", http_status=res.status, system=self.system_id)
         return res
-
-    def request_json(
-        self,
-        jar: http.cookiejar.CookieJar,
-        path_or_url: str,
-        *,
-        method: str = "GET",
-        form_data: Optional[dict[str, str]] = None,
-        headers: Optional[dict[str, str]] = None,
-        referer: Optional[str] = None,
-        timeout: int = HTTP_TIMEOUT,
-    ) -> Any:
-        merged_headers = {"Accept": "application/json, text/plain, */*"}
-        if headers:
-            merged_headers.update(headers)
-        res = self.request_raw(
-            jar,
-            path_or_url,
-            method=method,
-            form_data=form_data,
-            headers=merged_headers,
-            referer=referer,
-            timeout=timeout,
-        )
-        try:
-            return json.loads(res.text)
-        except json.JSONDecodeError as e:
-            raise SchemaChangedError(
-                f"{self.system_id} 接口未返回合法 JSON",
-                http_status=res.status,
-                system=self.system_id,
-                detail=res.text[:200],
-            ) from e
 
     def authenticated(self, action: Callable[[http.cookiejar.CookieJar], T]) -> T:
         return self.auth.run_authenticated(

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import datetime as dt
-import gzip
 import http.cookiejar
 import json
 import random
@@ -16,7 +15,7 @@ import urllib.request
 from ..auth import EHALL_SERVICE, UiaAuthManager
 from ..errors import AuthExpiredError, InvalidArgumentError, SchemaChangedError
 from ..http_client import HTTP_TIMEOUT, fetch_url
-from .base import CampusAdapter
+from .base import CampusAdapter, decode_http_body as _decode_body
 
 PINGJIA_ORIGIN = "https://pingjia.njfu.edu.cn"
 PINGJIA_CAS_SERVICE = f"{PINGJIA_ORIGIN}/caslogin"
@@ -29,15 +28,6 @@ SCORE_PRESET_TARGETS: dict[str, int] = {
     "average": 2,     # 中等档（如 一般）
     "poor": 3,        # 较低档（如 不符合）
 }
-
-
-def _decode_body(body: bytes) -> str:
-    if body[:2] == b"\x1f\x8b":
-        try:
-            body = gzip.decompress(body)
-        except OSError:
-            pass
-    return body.decode("utf-8", "replace")
 
 
 def _fmt_ts_ms(ms: Any) -> str:

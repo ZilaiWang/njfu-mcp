@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import datetime
 import html as htmllib
 import http.cookiejar
@@ -16,7 +15,12 @@ import urllib.request
 from ..auth import EHALL_SERVICE, UiaAuthManager
 from ..errors import AuthExpiredError, InvalidArgumentError, SchemaChangedError
 from ..http_client import HTTP_TIMEOUT, fetch_url
-from .base import CampusAdapter
+from .base import (
+    CampusAdapter,
+    decode_jwt_exp as _decode_jwt_exp,
+    mask_phone as _mask_phone,
+    validate_iso_date as _validate_date,
+)
 
 APAAS_ORIGIN = "https://apaas.njfu.edu.cn"
 APAAS_DOMAIN = "apaas.njfu.edu.cn"
@@ -39,44 +43,11 @@ FORM_FRIDAY_FREE = {
 
 DIRECTIONS = ("新庄到白马", "白马到新庄")
 _WEEKDAY_NAMES = ("星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日")
-_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 def weekday_zh(date_str: str) -> str:
     dt = datetime.date.fromisoformat(date_str)
     return _WEEKDAY_NAMES[dt.weekday()]
-
-
-def _validate_date(val: str) -> str:
-    s = (val or "").strip()
-    if not _DATE_RE.match(s):
-        raise InvalidArgumentError("date 格式须为 YYYY-MM-DD（例如 2026-12-22）")
-    try:
-        datetime.date.fromisoformat(s)
-    except ValueError as e:
-        raise InvalidArgumentError(f"date 不是合法日期：{s}") from e
-    return s
-
-
-def _decode_jwt_exp(token: str) -> float:
-    parts = (token or "").split(".")
-    if len(parts) != 3:
-        return time.time() + 3600
-    p = parts[1] + "=" * (-len(parts[1]) % 4)
-    try:
-        obj = json.loads(base64.urlsafe_b64decode(p.encode("ascii")).decode("utf-8", "replace"))
-        if isinstance(obj, dict) and obj.get("exp"):
-            return float(obj["exp"])
-    except Exception:
-        pass
-    return time.time() + 3600
-
-
-def _mask_phone(val: Any) -> str:
-    s = re.sub(r"\s+", "", str(val or ""))
-    if re.fullmatch(r"1\d{10}", s):
-        return s[:3] + "****" + s[-4:]
-    return s
 
 
 def _clean_html(raw: str) -> str:

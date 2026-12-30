@@ -15,7 +15,7 @@ import urllib.request
 from ..auth import EHALL_SERVICE, UiaAuthManager
 from ..errors import AuthExpiredError, InvalidArgumentError, SchemaChangedError
 from ..http_client import HTTP_TIMEOUT, fetch_url
-from .base import CampusAdapter
+from .base import CampusAdapter, mask_phone as _mask_phone
 
 LIB_ORIGIN = "https://findnjfu.libsp.cn"
 LIB_DOMAIN = "findnjfu.libsp.cn"
@@ -67,17 +67,6 @@ def decode_jwt_claims(token: str) -> dict[str, Any]:
         return obj if isinstance(obj, dict) else {}
     except Exception:
         return {}
-
-
-def _mask_phone(val: Any) -> str:
-    s = re.sub(r"\s+", "", str(val or ""))
-    if "*" in s:
-        return s
-    if re.fullmatch(r"1\d{10}", s):
-        return s[:3] + "****" + s[-4:]
-    if len(s) >= 7:
-        return s[:3] + "****" + s[-2:]
-    return s
 
 
 def _mask_email(val: Any) -> str:

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import gzip
 import http.cookiejar
 import json
 import time
@@ -14,7 +13,6 @@ from ..auth import EHALL_SERVICE, UiaAuthManager
 from ..errors import (
     AuthExpiredError,
     InvalidArgumentError,
-    MaintenanceError,
     NetworkError,
     NjfuError,
     RateLimitedError,
@@ -22,20 +20,11 @@ from ..errors import (
 )
 from ..http_client import HTTP_TIMEOUT, fetch_url
 from ..webvpn import resolve_webvpn_base
-from .base import CampusAdapter
+from .base import CampusAdapter, decode_http_body as _decode_body
 
 ZZDY_ORIGIN = "https://zzdy.njfu.edu.cn"
 ZZDY_DOMAIN = "zzdy.njfu.edu.cn"
 ZZDY_CAS_SERVICE = "https://zzdy.njfu.edu.cn/front/#/pcCas"
-
-
-def _decode_body(body: bytes) -> str:
-    if body[:2] == b"\x1f\x8b":
-        try:
-            body = gzip.decompress(body)
-        except OSError:
-            pass
-    return body.decode("utf-8", "replace")
 
 
 def parse_zzdy_page(payload: Any) -> dict[str, Any]:
