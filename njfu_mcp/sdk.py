@@ -13,7 +13,7 @@ class NjfuClient:
     """南京林业大学校园数据稳定 Python SDK 客户端。
 
     所有便捷方法均经 ``CampusService`` 统一校验参数、脱敏输出、共享本机 0600 会话与熔断保护；
-    亦可通过 ``client.call(tool_name, **kwargs)`` 直接调用全部 63 个 MCP 工具。
+    亦可通过 ``client.call(tool_name, **kwargs)`` 直接调用全部 64 个 MCP 工具。
     """
 
     def __init__(
@@ -189,6 +189,31 @@ class NjfuClient:
             saveDir=str(save_dir) if save_dir is not None else None,
             savePath=str(save_path) if save_path is not None else None,
             dryRun=dry_run,
+        )
+
+    def export_ics(
+        self,
+        *,
+        kind: str = "courses",
+        semester: Optional[str] = None,
+        campus: str = "auto",
+        closed_dates: Optional[list[str]] = None,
+        makeup_dates: Optional[dict[str, str]] = None,
+        alarm_minutes: int = 15,
+        save_dir: Optional[Union[str, Path]] = None,
+        save_path: Optional[Union[str, Path]] = None,
+    ) -> dict[str, Any]:
+        """将课表（含备注小字整周课设/实习）和/或考试按南林全校区作息导出为本地 .ics 日历文件。"""
+        return self.call(
+            "njfu_jw_export_ics",
+            kind=kind,
+            semester=semester,
+            campus=campus,
+            closedDates=closed_dates,
+            makeupDates=makeup_dates,
+            alarmMinutes=alarm_minutes,
+            saveDir=str(save_dir) if save_dir is not None else None,
+            savePath=str(save_path) if save_path is not None else None,
         )
 
     # ---- 一卡通、电费与校园常用服务 ----

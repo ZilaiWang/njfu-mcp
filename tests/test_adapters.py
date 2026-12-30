@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import datetime
 import json
+from pathlib import Path
+import tempfile
 import unittest
 
 from njfu_mcp.adapters.art import parse_art_event_item, parse_art_seat_availability
@@ -36,6 +38,7 @@ from njfu_mcp.adapters.teacher import parse_teacher_search_payload
 from njfu_mcp.adapters.zhxg import parse_leave_table
 from njfu_mcp.adapters.zzdy import parse_zzdy_page
 from njfu_mcp.errors import InvalidArgumentError, NjfuError
+from njfu_mcp.ics import export_campus_ics
 
 
 class TestCoreAdapters(unittest.TestCase):
@@ -82,6 +85,56 @@ class TestCoreAdapters(unittest.TestCase):
         self.assertEqual(len(ana["bySemester"]), 1)
         self.assertNotIn("standardGpa40", ana["summary"])
         self.assertNotIn("presets", ana)
+
+        # 标准 .ics 日历导出（自动识别白马作息、备注小字整周课设全天日程、停课调休、考场保留与无敏感字段、75B UTF-8 折行、空结果护旧文件）
+        cal = {"semester": "2026-2027-1", "weeks": [
+            {"week": 1, "startDate": "2026-08-31", "endDate": "2026-09-06"},
+            {"week": 2, "startDate": "2026-09-07", "endDate": "2026-09-13"},
+        ]}
+        sched = {
+            "courses": [
+                {"courseName": "超长课程名" * 8 + ",;测试", "weekday": 1, "classPeriod": "01-03", "classWeek": [1, 2], "weekRaw": "1-2(周)[01-02-03节]", "classroom": "白马教学楼A101", "teacherName": "张老师"},
+            ],
+            "remarks": ["网络工程课程设计 高德民,高振 2周;"],
+            "unscheduledCourses": [{"课程名称": "网络工程课程设计"}, {"课程名称": "纯线上课"}],
+        }
+        exams = {
+            "items": [
+                {"课程名称": "编译原理", "考试时间": "2026-12-24 08:00~10:00", "考场": "50217", "座位号": "12", "授课教师": "薛老师", "准考证号": "SECRET999", "考试批次": "期末"},
+                {"课程名称": "体育", "考试时间": "待定", "考场": ""},
+            ]
+        }
+        with tempfile.TemporaryDirectory() as td:
+            out_all = export_campus_ics(
+                calendar_data=cal, schedule_data=sched, exams_data=exams, kind="all",
+                campus="auto", closed_dates=["2026-08-31"], makeup_dates={"2026-09-05": "2026-08-31"},
+                save_dir=td,
+            )
+            self.assertTrue(out_all["exported"])
+            self.assertEqual(out_all["campus"], "白马校区")
+            self.assertEqual(out_all["eventCount"], 4)  # 2 节课 + 1 整周课设全天日程 + 1 场考试
+            self.assertEqual(out_all["skippedCount"], 2)  # 纯线上课 + 体育待定（课设已导出不再算 skipped）
+            raw = Path(out_all["savePath"]).read_bytes()
+            self.assertTrue(all(len(ln) <= 75 for ln in raw.split(b"\r\n")))
+            txt = raw.decode("utf-8").replace("\r\n ", "")
+            # 自动识别白马第1节 08:30 (UTC 00:30) ~ 第3节下课 11:10 (UTC 03:10)，原 8/31 停课调到 9/5
+            self.assertIn("DTSTART:20260905T003000Z", txt)
+            self.assertIn("DTEND:20260905T031000Z", txt)
+            self.assertNotIn("DTSTART:20260831", txt)
+            # 备注小字课设导出为第2周周一~周五全天日程
+            self.assertIn("DTSTART;VALUE=DATE:20260907", txt)
+            self.assertIn("DTEND;VALUE=DATE:20260912", txt)
+            self.assertIn("SUMMARY:[实践] 网络工程课程设计", txt)
+            # 考试保留考场、座位，绝不泄露准考证号
+            self.assertIn("SUMMARY:[考试] 编译原理", txt)
+            self.assertIn("LOCATION:50217", txt)
+            self.assertNotIn("SECRET999", txt)
+            # 空结果不覆写已有文件
+            keep_path = Path(td) / "keep.ics"
+            keep_path.write_bytes(b"KEEP_OLD")
+            empty_res = export_campus_ics(exams_data={"items": []}, kind="exams", save_path=str(keep_path))
+            self.assertFalse(empty_res["exported"])
+            self.assertEqual(keep_path.read_bytes(), b"KEEP_OLD")
 
     def test_icard_electricity_and_charges(self) -> None:
         self.assertTrue(_building_matches("9栋", "09栋空调"))

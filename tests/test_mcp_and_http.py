@@ -1,4 +1,4 @@
-"""跨平台 MCP 协议与 Python SDK 测试（STDIO + Streamable HTTP + 63 个工具契约与脱敏自检）。"""
+"""跨平台 MCP 协议与 Python SDK 测试（STDIO + Streamable HTTP + 64 个工具契约与脱敏自检）。"""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ NON_READONLY_TOOLS = {
     "njfu_login_verify",
     "njfu_refresh_login",
     "njfu_jw_certificate_action",
+    "njfu_jw_export_ics",
     "njfu_zhxg_leave_apply",
     "njfu_zhxg_leave_action",
     "njfu_lib_action",
@@ -98,7 +99,7 @@ class TestMcpAndHttp(unittest.TestCase):
             self.assertEqual(c.req("ping")["result"], {})
 
             tools = c.req("tools/list")["result"]["tools"]
-            self.assertEqual(len(tools), 63)
+            self.assertEqual(len(tools), 64)
             self.assertEqual(len(tools), len(TOOLS))
             for t in tools:
                 self.assertEqual(t["inputSchema"]["additionalProperties"], False, t["name"])
@@ -126,6 +127,7 @@ class TestMcpAndHttp(unittest.TestCase):
                 ("njfu_sjjx_query", {"scope": "xkjs", "section": "bad"}),
                 ("njfu_jw_gpa", {"displayMode": "invalid"}),
                 ("njfu_jw_certificate_action", {"action": "generate"}),
+                ("njfu_jw_export_ics", {"campus": "invalid"}),
             ]
             for name, args in bad_cases:
                 resp = c.call(name, args)
@@ -158,7 +160,7 @@ class TestMcpAndHttp(unittest.TestCase):
     def test_python_sdk_surface(self) -> None:
         self.assertEqual(__version__, "1.0.0")
         client = NjfuClient(config_dir=self.cfg_dir)
-        self.assertEqual(len(client.list_tools()), 63)
+        self.assertEqual(len(client.list_tools()), 64)
         st = client.status()
         self.assertEqual(Path(st["configDir"]).resolve(), self.cfg_dir.resolve())
         self.assertEqual(st["server"]["version"], "1.0.0")

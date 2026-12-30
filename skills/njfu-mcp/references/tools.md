@@ -1,4 +1,4 @@
-# `njfu-mcp` 全部 63 个工具参数速查（按 7 大领域归类）
+# `njfu-mcp` 全部 64 个工具参数速查（按 7 大领域归类）
 
 标 `*` 表示必填参数；所有日期格式为 `YYYY-MM-DD`，日期时间格式为 `YYYY-MM-DD HH:MM`，学年学期格式为 `YYYY-YYYY-[1|2|3]`（例如 `2026-2027-1`）。
 
@@ -11,12 +11,13 @@
 | `njfu_login_verify` | `code*(str)`, `trustDevice(bool)` | 提交 6 位短信验证码，默认自动绑定可信设备 |
 | `njfu_refresh_login` | `force(bool)`, `service(jwxt\|ehall\|zhxg)` | 复用 TGC 换票续期；`force=true` 强制重登 |
 
-## 2. 教务与教学评价（16 个）
+## 2. 教务与教学评价（17 个）
 
 | 工具名 | 参数 | 说明 |
 | :--- | :--- | :--- |
 | `njfu_jw_calendar` | `semester(str)` | 教学周历：开学日期、各教学周 ISO 日期及当前教学周 `currentWeek` |
 | `njfu_jw_schedule` | `weeks(int[])`, `semester(str)`, `format(text\|json)` | 个人学期理论课表（含精确节次与单双周），同时返回未排课/集中实践课程、备注与课程名册 |
+| `njfu_jw_export_ics` | `kind(courses\|exams\|all)`, `semester(str)`, `campus(auto\|xinzhuang\|baima\|huaian\|tangshan)`, `closedDates(str[])`, `makeupDates(object)`, `alarmMinutes(int=15)`, `saveDir(str)`, `savePath(str)` | 按全校区真实作息将课表（含备注小字课设/实习全天日程）和/或考试导出为本地 `.ics` 日历（默认 `~/Downloads`） |
 | `njfu_jw_lookup_schedule` | `kind*(class\|teacher\|course)`, `query*(str)`, `semester(str)`, `week(int)` | 班级 / 教师 / 课程课表查询 |
 | `njfu_jw_classrooms` | `week*(int)`, `semester(str)`, `campus(str)`, `match(str)`, `weekday(1-7)`, `slot(0102\|0304\|0506\|0708\|091011)` | 教室占用与空闲教室查询（同时传 `weekday` 和 `slot` 返回空闲列表） |
 | `njfu_jw_grades` | `kind(course\|level\|recognition\|policy\|bonus)`, `semester(str)`, `course(str)`, `displayMode(all\|max)`, `onlyFailed(bool)`, `includeMakeup(bool)` | 课程成绩（附带本地 4.5 制 GPA 摘要）/ 等级考试 / 成绩认定 / 形势与政策 / 发展因素加分 |

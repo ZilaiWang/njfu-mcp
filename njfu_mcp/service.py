@@ -29,6 +29,7 @@ from .adapters.zzdy import ZzdyAdapter
 from .auth import EHALL_SERVICE, JWXT_SERVICE, UiaAuthManager, ZHXG_SERVICE
 from .config import ConfigPaths, get_paths, inspect_local_status
 from .errors import InvalidArgumentError
+from .ics import export_campus_ics
 
 SEMESTER_RE = r"^\d{4}-\d{4}-[123]$"
 DATE_RE = r"^\d{4}-\d{2}-\d{2}$"
@@ -337,6 +338,34 @@ TOOLS: list[dict[str, Any]] = [
             "additionalProperties": False,
         },
         "annotations": {"title": "教务可信证明生成签章与 PDF 下载", **WRITE_ACT_ANNOTATIONS},
+    },
+    {
+        "name": "njfu_jw_export_ics",
+        "title": "课表与考试导出为标准日历（.ics）",
+        "description": "按南林全校区（自动识别或指定新庄/白马/淮安/汤山）真实作息，将课表（含备注小字整周课设/实习全天日程）和/或考试安排（含考场座位）导出为标准 .ics 日历文件到本地（默认 ~/Downloads），支持节假日停课与调休补课映射。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "kind": {"type": "string", "enum": ["courses", "exams", "all"], "description": "导出内容：courses=课表(默认) / exams=考试 / all=合并课表与考试。"},
+                "semester": {"type": "string", "pattern": SEMESTER_RE, "description": "可选：学年学期，省略导出当前学期。"},
+                "campus": {"type": "string", "enum": ["auto", "xinzhuang", "baima", "huaian", "tangshan"], "description": "校区作息：auto=按教室自动识别(默认) / xinzhuang / baima(上午 08:30) / huaian / tangshan。"},
+                "closedDates": {
+                    "type": "array",
+                    "items": {"type": "string", "pattern": DATE_RE},
+                    "maxItems": 60,
+                    "description": "可选：停课/放假日期列表（YYYY-MM-DD），仅影响课表不影响考试。",
+                },
+                "makeupDates": {
+                    "type": "object",
+                    "description": "可选：调休补课映射 {\"补课日YYYY-MM-DD\": \"原授课日YYYY-MM-DD\"}。",
+                },
+                "alarmMinutes": {"type": "integer", "minimum": 0, "maximum": 1440, "description": "可选：提前提醒分钟数，默认 15（0 表示不设提醒）。"},
+                "saveDir": {"type": "string", "maxLength": 400, "description": "可选：保存目录，默认 ~/Downloads。"},
+                "savePath": {"type": "string", "maxLength": 400, "description": "可选：完整保存文件路径（优先于 saveDir）。"},
+            },
+            "additionalProperties": False,
+        },
+        "annotations": {"title": "课表与考试导出为标准日历（.ics）", **WRITE_ACT_ANNOTATIONS},
     },
     {
         "name": "njfu_jw_modules",
@@ -1372,6 +1401,7 @@ class CampusService:
             "njfu_jw_selection": self._tool_jw_selection,
             "njfu_jw_certificates": self._tool_jw_certificates,
             "njfu_jw_certificate_action": self._tool_jw_certificate_action,
+            "njfu_jw_export_ics": self._tool_jw_export_ics,
             "njfu_jw_modules": self._tool_jw_modules,
             "njfu_jw_page": self._tool_jw_page,
             "njfu_ehall_card": self._tool_ehall_card,
@@ -1573,6 +1603,30 @@ class CampusService:
             save_path=args.get("savePath") or "",
             dry_run=args.get("dryRun"),
         )
+
+    def _tool_jw_export_ics(self, args: dict[str, Any]) -> dict[str, Any]:
+        kind = args.get("kind") or "courses"
+        sem = args.get("semester")
+        # 仅导出考试时不额外拉教学周历，减少一次 HTTP 请求
+        cal = self.jwxt.get_calendar(semester=sem) if kind in ("courses", "all") else None
+        cal_sem = str((cal or {}).get("semester") or "").strip()
+        query_sem = sem or (cal_sem if re.match(SEMESTER_RE, cal_sem) else None)
+        sched = self.jwxt.get_schedule(semester=query_sem, fmt="json") if kind in ("courses", "all") else None
+        exams = self.jwxt.get_exams(kind="schedule", semester=query_sem) if kind in ("exams", "all") else None
+        out = export_campus_ics(
+            calendar_data=cal,
+            schedule_data=sched,
+            exams_data=exams,
+            kind=kind,
+            semester=query_sem or cal_sem,
+            campus=args.get("campus") or "auto",
+            closed_dates=args.get("closedDates"),
+            makeup_dates=args.get("makeupDates"),
+            alarm_minutes=15 if args.get("alarmMinutes") is None else int(args["alarmMinutes"]),
+            save_dir=args.get("saveDir") or "",
+            save_path=args.get("savePath") or "",
+        )
+        return {"ok": True, "source": "jwxt", "fetchedAt": utc_local_now_iso(), **out}
 
     def _tool_jw_modules(self, _args: dict[str, Any]) -> dict[str, Any]:
         return self.jwxt.get_modules()

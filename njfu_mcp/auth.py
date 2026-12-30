@@ -45,7 +45,7 @@ UIA_LOGIN_URL = f"{UIA_ORIGIN}/authserver/login"
 UIA_LOGIN_JS_URL = f"{UIA_ORIGIN}/authserver/themes/sudy_njfu/js/login.js"
 UIA_DOUBLE_SMS_URL = f"{UIA_ORIGIN}/authserver/smsLogin/sendSms_double"
 EHALL_SERVICE = "https://ehall.njfu.edu.cn/sopcb/"
-JWXT_SERVICE = "http://jwxt.njfu.edu.cn/"
+JWXT_SERVICE = "http://jwxt.njfu.edu.cn/jsxsd/framework/xsMainV.jsp"
 ZHXG_SERVICE = "https://zhxgxt.njfu.edu.cn/swms/a/cas"
 
 TGC_COOKIE_NAMES = ("TGC", "CASTGC")
