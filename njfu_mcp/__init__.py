@@ -2,7 +2,14 @@
 
 from __future__ import annotations
 
-__version__ = "1.1.0"
+import sys as _sys
+
+if _sys.version_info < (3, 8):
+    raise RuntimeError(
+        f"njfu-mcp 需要 Python 3.8 及以上版本（当前为 {_sys.version.split()[0]}）"
+    )
+
+__version__ = "1.2"
 SERVER_NAME = "njfu-mcp"
 SERVER_TITLE = "南京林业大学 MCP"
 

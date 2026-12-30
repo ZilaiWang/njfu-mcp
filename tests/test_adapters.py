@@ -29,7 +29,7 @@ from njfu_mcp.adapters.jwxt import (
     validate_safe_jwxt_path,
 )
 from njfu_mcp.adapters.libseat import parse_libic_spaces_payload
-from njfu_mcp.adapters.pingjia import build_save_jdp_payload
+from njfu_mcp.adapters.pingjia import build_save_jdp_payload, evaluate_score_rules, parse_score_rules
 from njfu_mcp.adapters.repair import _build_multipart_file
 from njfu_mcp.adapters.sjjx import parse_kyxl_grid_html, parse_xkjs_list_html
 from njfu_mcp.adapters.sjyr import parse_sjyr_user_detail
@@ -37,8 +37,8 @@ from njfu_mcp.adapters.sports import SPORTS_CAMPUS_CONFIG, next_week_dates, pars
 from njfu_mcp.adapters.teacher import parse_teacher_search_payload
 from njfu_mcp.adapters.zhxg import parse_leave_table
 from njfu_mcp.adapters.zzdy import parse_zzdy_page
-from njfu_mcp.errors import InvalidArgumentError, NjfuError
-from njfu_mcp.ics import export_campus_ics
+from njfu_mcp.errors import InvalidArgumentError, SchemaChangedError, NjfuError
+from njfu_mcp.ics import export_campus_ics, resolve_campus
 
 
 class TestCoreAdapters(unittest.TestCase):
@@ -86,7 +86,11 @@ class TestCoreAdapters(unittest.TestCase):
         self.assertNotIn("standardGpa40", ana["summary"])
         self.assertNotIn("presets", ana)
 
-        # 标准 .ics 日历导出（自动识别白马作息、备注小字整周课设全天日程、停课调休、考场保留与无敏感字段、75B UTF-8 折行、空结果护旧文件）
+        # 标准 .ics 日历导出（校区解析含 Python 3.8 兼容与非法值报错、自动识别白马作息、备注小字整周课设全天日程、停课调休、考场保留与无敏感字段、75B UTF-8 折行、空结果护旧文件）
+        self.assertEqual(resolve_campus("新庄校区"), ("xinzhuang", "新庄校区"))
+        self.assertEqual(resolve_campus("白马校区"), ("baima", "白马校区"))
+        with self.assertRaises(InvalidArgumentError):
+            resolve_campus("invalid_campus")
         cal = {"semester": "2026-2027-1", "weeks": [
             {"week": 1, "startDate": "2026-08-31", "endDate": "2026-09-06"},
             {"week": 2, "startDate": "2026-09-07", "endDate": "2026-09-13"},
@@ -222,18 +226,79 @@ class TestCoreAdapters(unittest.TestCase):
         self.assertEqual(len(parse_chaoxing_notices_payload({"notices": {"list": [{"title": "通知"}]}})), 1)
         self.assertEqual(parse_zzdy_page({"code": 0, "data": {"total": 1, "records": [{"id": "1"}]}})["total"], 1)
 
-        lv = json.dumps([{"level": "很符合", "djfz": 0, "weight": 100}, {"level": "较符合", "djfz": 0, "weight": 80}], ensure_ascii=False)
-        built = build_save_jdp_payload(
+        lv5 = json.dumps([
+            {"level": "很符合", "djfz": 0, "weight": 100},
+            {"level": "较符合", "djfz": 0, "weight": 80},
+            {"level": "一般", "djfz": 0, "weight": 60},
+            {"level": "不符合", "djfz": 0, "weight": 40},
+            {"level": "极不符合", "djfz": 0, "weight": 20},
+        ], ensure_ascii=False)
+        lv_yn = json.dumps([{"level": "是", "djfz": 0, "weight": 0}, {"level": "否", "djfz": 0, "weight": 0}], ensure_ascii=False)
+        rubric14 = {
+            "zbkzf": 100.0,
+            "list": (
+                [{"zbid": "PRE", "zbmc": "老师是否上课", "pjyq": "老师参与上课请继续评价", "evaltype": 1, "fz": 0.0, "sfbt": 1, "leveljson": lv_yn}]
+                + [{"zbid": f"A{i}", "zbmc": f"核心指标{i}", "evaltype": 1, "fz": 10.0, "sfbt": 1, "leveljson": lv5} for i in range(2)]
+                + [{"zbid": f"B{i}", "zbmc": f"常规指标{i}", "evaltype": 1, "fz": 8.0, "sfbt": 1, "leveljson": lv5} for i in range(10)]
+                + [{"zbid": "SUBJ", "zbmc": "建议或意见", "evaltype": 2, "fz": 0.0, "sfbt": 1, "leveljson": ""}]
+            ),
+        }
+        rules = parse_score_rules([{"qdmc": "90分以上", "fs1": 90, "fs1gz": ">=", "fs2": 100, "fs2gz": "<=", "mebl1": 40, "mebl2": 60, "mebltype1": 0}])
+        # 16 门课 40%-60% 换算为 6-9 门；验证不足、达标、超额三种状态
+        chk_low = evaluate_score_rules(rules, [95.0] * 5 + [88.0] * 11, 16)[0]
+        self.assertEqual((chk_low["minCount"], chk_low["maxCount"], chk_low["satisfied"], chk_low["deficit"]), (6, 9, False, 1))
+        chk_ok = evaluate_score_rules(rules, [95.0] * 7 + [88.0] * 9, 16)[0]
+        self.assertTrue(chk_ok["satisfied"])
+        chk_hi = evaluate_score_rules(rules, [95.0] * 10 + [88.0] * 6, 16)[0]
+        self.assertEqual((chk_hi["satisfied"], chk_hi["excess"]), (False, 1))
+
+        # 精确 DP：89.9 严防跨进 90.0（落 89.6），100 防全同（落 98.4），老师是否上课恒锁「是」
+        b89 = build_save_jdp_payload(
             course_row={"xspjid": "E1"},
             task_meta={"taskid": "T1", "libid": "L1", "xnxqid": "2026-2027-1"},
-            rubric_payload={"zbkzf": 100.0, "list": [
-                {"zbid": "Z1", "zbmc": "态度", "evaltype": 1, "fz": 50.0, "sfbt": 1, "leveljson": lv},
-                {"zbid": "Z2", "zbmc": "互动", "evaltype": 1, "fz": 50.0, "sfbt": 1, "leveljson": lv},
-            ]},
-            preset="excellent",
-            avoid_identical=True,
+            rubric_payload=rubric14,
+            target_score=89.9,
+            score_rules=rules,
+            final_submit_directly=False,
         )
-        self.assertAlmostEqual(built["totalScore"], 90.0)
+        self.assertAlmostEqual(b89["totalScore"], 89.6)
+        self.assertTrue(b89["premiseVerified"])
+        self.assertEqual(b89["payload"]["resultList"][0]["dfdj"], "是")
+        self.assertEqual(b89["payload"]["task"]["issubmit"], "1")
+        self.assertTrue(bool(b89["payload"]["resultList"][-1]["subjectContent"]))
+
+        b100 = build_save_jdp_payload(
+            course_row={"xspjid": "E2"},
+            task_meta={"taskid": "T1", "libid": "L1", "xnxqid": "2026-2027-1"},
+            rubric_payload=rubric14,
+            target_score=100.0,
+            avoid_identical=True,
+            score_rules=rules,
+            final_submit_directly=True,
+        )
+        self.assertAlmostEqual(b100["totalScore"], 98.4)
+        self.assertEqual(b100["payload"]["task"]["issubmit"], "0")
+
+        b55 = build_save_jdp_payload(
+            course_row={"xspjid": "E3"},
+            task_meta={"taskid": "T1", "libid": "L1", "xnxqid": "2026-2027-1"},
+            rubric_payload=rubric14,
+            target_score=55.0,
+            score_rules=rules,
+        )
+        self.assertLess(b55["totalScore"], 60.0)
+        self.assertTrue(bool(b55["payload"]["task"]["dfyy"]))
+
+        # 前提题找不到肯定项时必须中止报错，绝不误填「否」
+        bad_rubric = {
+            "zbkzf": 100.0,
+            "list": [
+                {"zbid": "PRE", "zbmc": "老师是否上课", "evaltype": 1, "fz": 0.0, "sfbt": 1, "leveljson": json.dumps([{"level": "否", "djfz": 0, "weight": 0}], ensure_ascii=False)},
+                {"zbid": "A1", "zbmc": "指标", "evaltype": 1, "fz": 100.0, "sfbt": 1, "leveljson": lv5},
+            ],
+        }
+        with self.assertRaises(SchemaChangedError):
+            build_save_jdp_payload(course_row={"xspjid": "E4"}, task_meta={"taskid": "T1"}, rubric_payload=bad_rubric, target_score=95.0)
 
         self.assertEqual(parse_kyxl_grid_html("<table><tr><th>项目</th><th>状态</th></tr><tr><td>林木AI</td><td>立项</td></tr></table>")[0]["项目"], "林木AI")
         self.assertEqual(parse_xkjs_list_html('<table><tbody><tr><td>1</td><td><a href="/js/n/1">竞赛通知</a></td><td>2026-10-15</td></tr></tbody></table>')[0]["date"], "2026-10-15")

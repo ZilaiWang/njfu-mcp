@@ -1,4 +1,4 @@
-"""南京林业大学稳定 Python SDK（v1.0）：面向第三方 App、脚本与机器人直接调用。"""
+"""南京林业大学稳定 Python SDK：面向第三方 App、脚本与机器人直接调用。"""
 
 from __future__ import annotations
 

@@ -47,7 +47,8 @@ _CAMPUS_MAP: dict[str, tuple[str, str]] = {
 
 def resolve_campus(campus: str, courses: Sequence[dict[str, Any]] = ()) -> tuple[str, str]:
     raw = (campus or "auto").strip()
-    hit = _CAMPUS_MAP.get(raw.lower()) or _CAMPUS_MAP.get(raw.removesuffix("校区"))
+    stripped = raw[:-2] if raw.endswith("校区") else raw
+    hit = _CAMPUS_MAP.get(raw.lower()) or _CAMPUS_MAP.get(stripped)
     if not hit:
         raise InvalidArgumentError("campus 仅支持 auto / xinzhuang / baima / huaian / tangshan")
     key, label = hit

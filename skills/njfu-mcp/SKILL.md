@@ -34,7 +34,7 @@ description: "南京林业大学校园助手。只要用户问到或要办以下
 | | 考试 / 考场 / 补缓免重 | `njfu_jw_exams` | 查补考/缓考/免听/重修传 `kind="affairs"` |
 | | 学分审核 / 转专业对比 / 预警 / 培养方案 / 学籍 / 选课结果 | `njfu_jw_plan` / `njfu_jw_profile` / `njfu_jw_selection` | 均为只读；`njfu_jw_plan` 支持 `audit_attr`/`audit_nature`/`audit_system`/`audit_compare`/`academic_warning` |
 | | **开成绩单 / 在读证明签章与 PDF 下载** | `njfu_jw_certificates` → `njfu_jw_certificate_action` | 申请新签章（`generate`）须确认后执行；下载已有记录 PDF（`download`）直接保存到本机 |
-| | **课程评教 / 满意度问卷** | `njfu_pingjia_list` → `njfu_pingjia_submit` | 单门评教（`evaluate_course`）与最终总提交（`finalize_task`，不可修改）均须确认后执行 |
+| | **课程评教 / 满意度问卷** | `njfu_pingjia_list` → `njfu_pingjia_submit` | 先查课程列表与动态分数段名额规则（如 90 分以上占比限制）；告知用户区间要求后收集各门总分，用 `action="submit_all"` 核对各门实际分、区间达标与「老师是否上课=是」，确认后一次保存并总提交（提交后不可修改） |
 | **学习与凭证** | 超星/水杉课程、未交作业、学习通知 | `njfu_chaoxing_query` | `scope`: `courses` / `works` / `notices`；未交作业传 `onlyPending=true` |
 | | 实践教学 / 大创 / 学科竞赛 | `njfu_sjjx_query` | `scope`: `overview` / `cxcy` / `xkjs` / `messages` |
 | | 可信电子凭证 / 荣誉证书 | `njfu_zzdy_query` | `scope`: `all` / `templates` / `downloads` / `certificates` / `orders` |

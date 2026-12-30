@@ -2,10 +2,10 @@
 
 # 南京林业大学 MCP (`njfu-mcp`)
 
-**让任意 AI 助手直接接入南京林业大学校园服务：查课表成绩、可信证明下载、本科教学评价、一卡通账单与公寓电费、智慧学工请假销假、青林第二课堂、白马班车、图书借阅、图书馆空座/研修间与学习时长统计、新庄/白马/淮安三校区羽毛球、艺术演出选座预约、校内邮箱、统一待办日程与教师主页等。**
+**让任意 AI 助手直接接入南京林业大学校园服务：查课表成绩、可信证明下载、本科教学评价、一卡通账单与公寓电费、智慧学工请假销假、青林第二课堂、白马班车、图书借阅、图书馆空座/研修间与学习时长统计、三校区羽毛球、艺术演出选座预约、校内邮箱、统一待办日程与教师主页等。**
 
-[![Version 1.0.0](https://img.shields.io/badge/Version-1.0.0-10B981)](pyproject.toml)
-[![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Version v1.2](https://img.shields.io/badge/Version-v1.2-10B981)](pyproject.toml)
+[![Python 3.8+](https://img.shields.io/badge/Python-3.8%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-2E8B57)](#快速安装与接入)
 [![MCP Protocol](https://img.shields.io/badge/MCP-STDIO%20%7C%20Streamable%20HTTP-6366F1)](https://modelcontextprotocol.io/)
 [![Docker Ready](https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker&logoColor=white)](Dockerfile)
@@ -23,8 +23,8 @@
 
 | 领域 | 包含系统与核心能力 |
 | :--- | :--- |
-| **🎓 教务与教学评价** | 教学周历、个人课表（含未排课/集中实践）、**课表与考试一键导出标准 `.ics` 日历（内置三校区真实作息与调休映射）**、班级/教师/课程课表、空教室、5 类成绩（课程/等级考/认定/形势与政策/发展加分）、**纯本地成绩与南林 4.5 制绩点/加权均分分析（含分学期趋势与课程类别筛选，0 额外请求）**、考试安排与考试事务（补考/缓考/免听/重修）、学籍卡片、执行计划与学习完成情况审核报告（按属性/性质/体系及跨专业对比）、学业预警、选课结果、**教务可信证明一键生成签章与带章 PDF 下载**；**本科教学质量评价系统（查任务/待评课程/指标/问卷，支持直接提交单门评教与任务总提交）** |
-| **💻 课程学习、实践与电子凭证** | **超星泛雅 / 水杉一体化教学云平台**（在修与历史课程、作业与考试 DDL、未交统计、学习通知）；**实践教学综合管理平台**（毕业论文/大创/学科竞赛子平台总览、大创项目/季度报告/中期/结题/成果/站内信、学科竞赛通知资讯）；**可信电子凭证平台**（查可办理证明模板、电子证明下载记录、荣誉证书与打印订单） |
+| **🎓 教务与教学评价** | 教学周历、个人课表、**课表与考试一键导出标准 `.ics` 日历**、班级/教师/课程课表、空教室、5 类成绩（课程/等级考/认定/形势与政策/发展加分）、**成绩与绩点/加权均分分析（含分学期趋势与课程类别筛选）**、考试安排与考试事务（补考/缓考/免听/重修）、学籍卡片、执行计划与学习完成情况审核报告、学业预警、选课结果、**教务可信证明一键生成签章与带章 PDF 下载**；**本科教学质量评价系统** |
+| **💻 课程学习、实践与电子凭证** | **超星泛雅 / 水杉一体化教学云平台**；**实践教学综合管理平台**（毕业论文/大创/学科竞赛子平台总览、大创项目/季度报告/中期/结题/成果/站内信、学科竞赛通知资讯）；**可信电子凭证平台**（查可办理证明模板、电子证明下载记录、荣誉证书与打印订单） |
 | **📝 学工请假与第二课堂** | **智慧学工请假全流程**（请假/续假申请、自动匹配类型、审批流追踪、全流程通知返回、销假、草稿与撤回）；**青林实践育人平台**（第二课堂六大类学时进度、荣誉证书、活动大厅检索与**在线报名**、社团查询） |
 | **💳 财务、一卡通与校园后勤** | **一卡通与公寓电费**（实时余额、卡状态、每笔消费/充值流水、**全三校区空调+照明分表电费查询**、缴费订单与洗浴账户）；**学生收费 / 财务查询**（查待缴学杂费、财务绑定信息与单号账单）；**白马班车预约**（双向时刻、46 座位、预约与取消）；**一站式在线报修**（记录查询与带图提交报修） |
 | **📚 图书馆（借阅 · 座位 · 研修间）** | **图书借阅系统**（读者证与规则、在借/历史/违章、馆藏检索、复本位置、**在线续借**与取消预约）；**座位、研修间与学习统计**（仅只读，查全馆 8 层余座与靠窗/角落/安静空位、5F 研修间与投影仪空间、信用分与学习时长统计，可选限频扣除暂离） |
@@ -38,7 +38,7 @@
 
 ## 📅 更新日志
 
-- **2026-12-25 · v1.0.0 正式版发布：成绩分析、教务可信证明签发与PDF下载、稳定 Python SDK 与三平台自动化CI**
+- **2026-12-25 · v1.0 正式版发布：成绩分析、教务可信证明签发与PDF下载、稳定 Python SDK 与三平台自动化CI**
 - **2026-12-25 · 新增白马校区羽毛球预约与校内邮箱查询，优化接口稳定性与查询速度**
 - **2026-12-24 · 教学云平台、评教提交、财务收费、实践教学、电子凭证与艺术演出预约上线**
 - **2026-12-24 · 一卡通系统详细查询、其他融合门户功能**
@@ -73,48 +73,37 @@ AI 调用 `njfu_zhxg_leave_apply(..., dryRun=false)` 正式提交，并自动回
 > - **当前状态**：待辅导员审核
 > - **系统通知**：`您的1天以上-3天以内在 待辅导员审核 环节提交`
 
-审批通过、返校后，你只需再说一句：
-
-> **你**：帮我查下请假通知，顺便把这条假销掉。
-
-AI 自动调用 `njfu_zhxg_leave_detail` 拉取审批通过与「销假提醒」通知，再通过 `njfu_zhxg_leave_action(action="report_back", dryRun=true)` 核对并在你确认后完成销假，同时返回销假审批结果。
-
 ---
 
 ## 🚀 快速安装与接入
 
 > [!IMPORTANT]
-> **本项目由「MCP 服务 + 配套 Skill」两部分组成。** 请按下方顺序完成接入，装好配套 Skill 后，新开对话应该可以直接提问（如“明天有什么课”“帮我请个事假”“帮我把这学期评教做了”）即可自动触发，无需指定。
+> **本项目由「MCP 服务 + 配套 Skill」两部分组成。** 按下方三步完成后，新开对话直接用自然语言提问（如“明天有什么课”“帮我请个事假”“帮我把这学期评教做了”）即可自动触发。
 
 ### 第一步：接入 MCP 服务
 
-#### 方式一：桌面 AI 客户端（`uvx` / `pip` 一行接入）
+适用于 **豆包电脑版、WorkBuddy、Cursor、ChatGPT** 等任意支持 MCP 的桌面 AI 客户端：
 
-适用于豆包电脑版、WorkBuddy、Cursor、ChatGPT 等任意支持 MCP 的桌面 AI 客户端。
-
-**使用 `uvx`（免安装，推荐）**
-
-在客户端的 MCP 配置中添加：
+**方式 A：使用 `uvx`（免安装，推荐）**
 
 ```json
 {
   "mcpServers": {
     "njfu-mcp": {
       "command": "uvx",
-      "args": ["--from", "git+https://github.com/ZilaiWang/njfu-mcp", "njfu-mcp"]
+      "args": ["njfu-mcp"]
     }
   }
 }
 ```
 
-**或使用 `pip` 安装到本地**
+**方式 B：使用 `pip` 安装到本地**
 
 ```bash
-pip install git+https://github.com/ZilaiWang/njfu-mcp
-# 从本地源码安装：pip install .
+pip install njfu-mcp
 ```
 
-安装后在客户端中配置命令为 `njfu-mcp`：
+安装后在客户端 MCP 配置中填写：
 
 ```json
 {
@@ -126,68 +115,47 @@ pip install git+https://github.com/ZilaiWang/njfu-mcp
 }
 ```
 
----
+<details>
+<summary><b>方式 C：Docker / Streamable HTTP 自托管（支持手机端与远程 AI）</b></summary>
 
-#### 方式二：Docker 自托管（Streamable HTTP，支持手机与远程 AI）
-
-项目提供完整的 [Dockerfile](Dockerfile) 与 [docker-compose.yml](docker-compose.yml)，内置非 root 运行、命名卷持久化会话、Bearer Token 鉴权与 `/healthz` 健康检查：
+使用仓库自带的 [Dockerfile](Dockerfile) 与 [docker-compose.yml](docker-compose.yml) 启动服务（非 root 运行、命名卷持久化会话、Bearer Token 鉴权与 `/healthz` 健康检查）：
 
 ```bash
-# 1. 生成强随机访问令牌并启动服务（默认监听 127.0.0.1:8765）
 export NJFU_MCP_TOKEN="$(openssl rand -hex 24)"
 docker compose up -d --build
-
-# 2. 验证健康检查
 curl http://127.0.0.1:8765/healthz
 ```
 
-通过 Nginx / Caddy / Cloudflare Tunnel 为 `http://127.0.0.1:8765` 提供 HTTPS 域名后，在手机端 AI App 或 ChatGPT「流式 HTTP」中填写：
-
-- **服务器 URL**：`https://<你的域名>/mcp`
-- **Auth Token / Bearer 令牌**：`Bearer <NJFU_MCP_TOKEN>`
-
-也可以不经 Docker 直接以命令行启动 HTTP 服务：
+或直接命令行启动：
 
 ```bash
 njfu-mcp --http --host 127.0.0.1 --port 8765 --token "<强随机密钥>"
 ```
 
-> [!IMPORTANT]
-> 监听非回环地址时必须设置 `--token`（或环境变量 `NJFU_MCP_TOKEN`），否则服务会直接拒绝启动，防止校园账号暴露公网。
+通过 Nginx / Caddy / Cloudflare Tunnel 为 `http://127.0.0.1:8765` 配置 HTTPS 后，在支持 Streamable HTTP 的手机或网页 AI 客户端中填入：
+- **服务器 URL**：`https://<你的域名>/mcp`
+- **Auth Token / Bearer 令牌**：`Bearer <NJFU_MCP_TOKEN>`
 
----
+> 监听非回环地址时必须设置 `--token`（或 `NJFU_MCP_TOKEN`），否则服务会直接拒绝启动。
+
+</details>
 
 ### 第二步：安装配套 Skill（必装）
 
-[`skills/njfu-mcp/`](skills/njfu-mcp/SKILL.md) 是本项目的**必装配套组件**，内含模糊意图触发、口语时间自动补全、自然语言确认流程以及全部 64 个工具参数速查（[`references/tools.md`](skills/njfu-mcp/references/tools.md)）。
-
-运行一行命令自动安装，或直接将仓库中的 `skills/njfu-mcp/` 文件夹导入客户端的 Skills 目录：
+[`skills/njfu-mcp/`](skills/njfu-mcp/SKILL.md) 提供模糊意图触发、口语时间补全、确认流程及全部 64 个工具参数速查（[`references/tools.md`](skills/njfu-mcp/references/tools.md)）：
 
 ```bash
 npx skills add ZilaiWang/njfu-mcp
 ```
 
-> 如所用的客户端暂不支持直接安装 Skill，也可将 [`skills/njfu-mcp/SKILL.md`](skills/njfu-mcp/SKILL.md) 正文复制到助手的系统提示词 / 自定义指令中。
-
----
+> 若客户端暂不支持直接安装 Skill，可将 [`skills/njfu-mcp/SKILL.md`](skills/njfu-mcp/SKILL.md) 正文复制到助手的系统提示词 / 自定义指令中。
 
 ### 第三步：首次登录
 
-统一身份认证首次在新设备登录时，学校会要求完成一次短信双因子验证；验证通过后 `njfu-mcp` 会自动将本机绑定为**可信设备**，之后所有查询与续期均全自动完成，无需再次收短信。
+新设备首次登录需完成一次学校短信验证，通过后自动绑定为**可信设备**，之后所有查询与续期均自动完成、无需再收短信（任选一种方式）：
 
-支持以下两种方式（任选其一）：
-
-1. **直接在 AI 对话中完成**
-   - 告诉 AI 你的学号与密码，调用 `njfu_login_begin`（仅保存至本机 `0600` 凭据文件，不回显）；
-   - 收到学校短信后把 6 位验证码发给 AI，调用 `njfu_login_verify(code="...")` 即完成绑定。
-2. **在终端一步完成**
-   ```bash
-   # 本地安装
-   njfu-mcp --login
-
-   # Docker 部署
-   docker compose exec -it njfu-mcp njfu-mcp --login
-   ```
+1. **AI 对话中完成**：直接告诉 AI 学号与密码调用 `njfu_login_begin`（仅写入本机 `0600` 凭据，不回显），收到短信后将 6 位验证码发给 AI 调用 `njfu_login_verify`；
+2. **终端一步完成**：本地执行 `njfu-mcp --login`（Docker 执行 `docker compose exec -it njfu-mcp njfu-mcp --login`）。
 
 ---
 

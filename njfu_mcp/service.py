@@ -1107,7 +1107,7 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "njfu_pingjia_list",
         "title": "本科教学质量评价查询",
-        "description": "只读查询本科教学质量评价系统：tasks=历次评教任务 / courses=某任务待评与已评课程列表(默认) / rubric=单门课程评分指标与打分项 / questionnaires=学生满意度调查问卷。",
+        "description": "只读查询本科教学质量评价系统：tasks=历次评教任务 / courses=某任务待评与已评课程列表、是否要求统一总提交及动态得分区间名额规则(默认) / rubric=单门课程评分指标与打分项 / questionnaires=学生满意度调查问卷。",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1124,20 +1124,21 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "njfu_pingjia_submit",
         "title": "本科教学质量评价提交（评教）",
-        "description": "提交本科课程评教：evaluate_course=评价并保存单门课程(默认) / finalize_task=确认总提交整个评教任务（提交后不可修改）。默认 dryRun=true，仅返回预计总分与选项明细，不落库。",
+        "description": "提交本科课程评教：submit_all=传入全部课程总分(20-100)，自动精准编排细则（锁死「老师是否上课=是」、防全同与防跨区间）、校验动态得分区间名额并批量保存+总提交(推荐) / evaluate_course=保存单门草稿 / finalize_task=校验区间后总提交全部已存草稿（提交后不可修改）。默认 dryRun=true。",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "action": {"type": "string", "enum": ["evaluate_course", "finalize_task"], "description": "操作类型，默认 evaluate_course。"},
+                "action": {"type": "string", "enum": ["submit_all", "evaluate_course", "finalize_task"], "description": "操作类型：submit_all（批量填分+校验区间+总提交，推荐）/ evaluate_course（单门草稿）/ finalize_task（总提交），默认 evaluate_course。"},
                 "taskId": {"type": "string", "maxLength": 64, "description": "可选：评教任务 taskId，省略自动选当前进行中任务。"},
                 "semester": {"type": "string", "pattern": SEMESTER_RE, "description": "可选：学年学期。"},
+                "scores": {"type": "object", "description": "仅 submit_all：每门课程的目标总分映射（20-100），键支持 courseEvalId 或课程名（未传课程自动沿用服务端已保存草稿分）。"},
                 "courseEvalId": {"type": "string", "maxLength": 64, "description": "待评课程的 courseEvalId（evaluate_course 时与 courseName 二选一）。"},
                 "courseName": {"type": "string", "maxLength": 100, "description": "待评课程名称或教师关键词（evaluate_course 时与 courseEvalId 二选一）。"},
-                "preset": {"type": "string", "enum": ["excellent", "good", "average", "poor"], "description": "整体打分档位预设，默认 excellent。"},
-                "targetScore": {"type": "number", "minimum": 0, "maximum": 100, "description": "可选：用户期望填写的目标总分（0-100），传入后自动默认已上课并随机组合各指标选项逼近该分数。"},
-                "comment": {"type": "string", "maxLength": 500, "description": "可选：主观评语内容。"},
-                "itemChoices": {"type": "object", "description": "可选：按指标 zbid 精确指定某项选项或评语（覆盖 preset）。"},
-                "avoidIdentical": {"type": "boolean", "description": "当所有客观项完全相同时自动微调末项以通过校验，默认 true。"},
+                "preset": {"type": "string", "enum": ["excellent", "good", "average", "poor"], "description": "单门未传 targetScore 时的打分档位预设，默认 excellent。"},
+                "targetScore": {"type": "number", "minimum": 20, "maximum": 100, "description": "仅 evaluate_course：目标总分（20-100），传入后精确求解各指标组合逼近该分且不跨分数段边界。"},
+                "comment": {"type": "string", "maxLength": 500, "description": "可选：主观评语内容（留空时自动按分值补齐必填评语）。"},
+                "itemChoices": {"type": "object", "description": "可选：按指标 zbid 精确指定某项选项或评语（仅 evaluate_course，覆盖 preset/targetScore）。"},
+                "avoidIdentical": {"type": "boolean", "description": "避免所有打分项完全同档以通过校验，默认 true。"},
                 "dryRun": {"type": "boolean", "description": "默认 true（仅核对不提交）；用户确认后传 false 正式写入。"},
             },
             "additionalProperties": False,
@@ -1988,6 +1989,7 @@ class CampusService:
             semester=args.get("semester") or "",
             course_eval_id=args.get("courseEvalId") or "",
             course_name=args.get("courseName") or "",
+            scores=args.get("scores"),
             preset=args.get("preset") or "excellent",
             target_score=ts_val,
             comment=args.get("comment") or "",

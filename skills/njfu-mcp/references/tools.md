@@ -30,8 +30,8 @@
 | `njfu_jw_certificate_action` | `action*(generate\|download)`, `manageId(str)`, `certType(str)`, `generationId(str)`, `saveDir(str)`, `savePath(str)`, `dryRun(bool)` | 一键申请生成并签章（默认 `dryRun=true`）或下载带电子签章 PDF 到本机（默认保存至 `~/Downloads`） |
 | `njfu_jw_modules` | 无 | 当前账号可用的全部教务菜单及路径 |
 | `njfu_jw_page` | `path*(str)` | 受限只读抓取 `/jsxsd/` 站内查询页 |
-| `njfu_pingjia_list` | `scope(tasks\|courses\|rubric\|questionnaires)`, `taskId(str)`, `semester(str)`, `courseEvalId(str)`, `onlyPending(bool)` | 本科教学质量评价：历次任务、待评/已评课程、单门评分指标树与满意度调查问卷 |
-| `njfu_pingjia_submit` | `action(evaluate_course\|finalize_task)`, `taskId(str)`, `semester(str)`, `courseEvalId(str)`, `courseName(str)`, `preset(excellent\|good\|average\|poor)`, `comment(str)`, `itemChoices(object)`, `avoidIdentical(bool=true)`, `dryRun(bool=true)` | 提交单门课程评教保存或任务最终总提交（提交后不可修改）；默认 `dryRun=true` |
+| `njfu_pingjia_list` | `scope(tasks\|courses\|rubric\|questionnaires)`, `taskId(str)`, `semester(str)`, `courseEvalId(str)`, `onlyPending(bool)` | 本科教学质量评价：历次任务、待评/已评课程与动态分数段名额规则、单门评分指标树与满意度调查问卷 |
+| `njfu_pingjia_submit` | `action(submit_all\|evaluate_course\|finalize_task)`, `taskId(str)`, `semester(str)`, `scores(object)`, `courseEvalId(str)`, `courseName(str)`, `preset(excellent\|good\|average\|poor)`, `targetScore(number 20-100)`, `comment(str)`, `itemChoices(object)`, `avoidIdentical(bool=true)`, `dryRun(bool=true)` | 批量填总分校验区间并保存总提交（`submit_all`，自动锁「老师是否上课=是」）、单门草稿保存或任务最终总提交（提交后不可修改）；默认 `dryRun=true` |
 
 ## 3. 课程学习、实践教学与可信电子凭证（3 个）
 

@@ -9,6 +9,7 @@ import sys
 import time
 from typing import Any
 
+from . import __version__
 from .errors import NjfuError
 from .http_server import serve_streamable_http
 from .server import NjfuMcpServer
@@ -117,6 +118,7 @@ def main(argv: list[str] | None = None) -> int:
             except Exception:
                 pass
     ap = argparse.ArgumentParser(prog="njfu-mcp", description="南京林业大学 MCP 服务")
+    ap.add_argument("-V", "--version", action="version", version=f"%(prog)s {__version__}")
     ap.add_argument("--http", action="store_true", help="以 Streamable HTTP 模式启动（端点 /mcp，支持手机与远程客户端）")
     ap.add_argument("--host", default=os.environ.get("NJFU_MCP_HOST", "127.0.0.1"), help="HTTP 监听地址，默认 127.0.0.1")
     ap.add_argument("--port", type=int, default=int(os.environ.get("NJFU_MCP_PORT", "8765")), help="HTTP 监听端口，默认 8765")
