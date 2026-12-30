@@ -164,6 +164,9 @@ class ChaoxingAdapter(CampusAdapter):
         super().__init__(auth, origin=CHAOXING_ORIGIN, service_url=EHALL_SERVICE, opener_factory=opener_factory)
         self._sso_at: float = 0.0
 
+    def reset_session(self) -> None:
+        self._sso_at = 0.0
+
     def _ensure_sso(self, jar: http.cookiejar.CookieJar) -> None:
         has_uid = any(c.name == "UID" and "chaoxing.com" in c.domain for c in jar)
         if has_uid and (time.time() - self._sso_at) < 1200.0:

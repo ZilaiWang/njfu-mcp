@@ -9,10 +9,12 @@ if _sys.version_info < (3, 8):
         f"njfu-mcp 需要 Python 3.8 及以上版本（当前为 {_sys.version.split()[0]}）"
     )
 
-__version__ = "1.2"
+__version__ = "1.3"
 SERVER_NAME = "njfu-mcp"
 SERVER_TITLE = "南京林业大学 MCP"
 
+from .adapters.base import CampusAdapter
+from .auth import UiaAuthManager
 from .config import ConfigPaths, get_paths
 from .errors import (
     AuthExpiredError,
@@ -28,9 +30,11 @@ from .errors import (
     RateLimitedError,
     SchemaChangedError,
 )
+from .http_client import HttpResponse, build_opener, fetch_url
 from .sdk import NjfuClient
 from .server import NjfuMcpServer
 from .service import CampusService, TOOLS
+from .webvpn import resolve_webvpn_base, rewrite_url_to_webvpn
 
 __all__ = [
     "__version__",
@@ -39,6 +43,13 @@ __all__ = [
     "NjfuClient",
     "CampusService",
     "NjfuMcpServer",
+    "UiaAuthManager",
+    "CampusAdapter",
+    "HttpResponse",
+    "build_opener",
+    "fetch_url",
+    "resolve_webvpn_base",
+    "rewrite_url_to_webvpn",
     "TOOLS",
     "ConfigPaths",
     "get_paths",

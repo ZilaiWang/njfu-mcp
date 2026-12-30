@@ -59,6 +59,11 @@ class ZzdyAdapter(CampusAdapter):
         self._token = ""
         self._token_exp = 0.0
 
+    def reset_session(self) -> None:
+        self._clear_token()
+        self._vpn_base = ""
+        self._job_no = ""
+
     def _ensure_login(self, jar: http.cookiejar.CookieJar) -> str:
         if self._token and self._vpn_base and (self._token_exp - 120.0) > time.time():
             return self._vpn_base

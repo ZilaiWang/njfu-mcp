@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import platform
 import re
 from typing import Any, Callable, Optional
@@ -1229,6 +1230,14 @@ def _validate_value(val: Any, schema: dict[str, Any], path: str, errs: list[str]
             errs.append(f"{path} 不能小于 {schema['minimum']}")
         if "maximum" in schema and val > schema["maximum"]:
             errs.append(f"{path} 不能大于 {schema['maximum']}")
+    elif stype == "number":
+        if isinstance(val, bool) or not isinstance(val, (int, float)) or math.isnan(val) or math.isinf(val):
+            errs.append(f"{path} 须为有效数字")
+            return
+        if "minimum" in schema and val < schema["minimum"]:
+            errs.append(f"{path} 不能小于 {schema['minimum']}")
+        if "maximum" in schema and val > schema["maximum"]:
+            errs.append(f"{path} 不能大于 {schema['maximum']}")
     elif stype == "boolean":
         if not isinstance(val, bool):
             errs.append(f"{path} 须为布尔值")
@@ -1465,7 +1474,24 @@ class CampusService:
     def probe_systems(self) -> dict[str, Any]:
         return self.ehall.probe_systems()
 
+    def reset_sessions(self) -> None:
+        """清理所有子系统适配器在内存中缓存的令牌与用户状态（防止切号或重登串号）。"""
+        for attr in (
+            "jwxt", "ehall", "zhxg", "library", "icard", "badminton", "bus",
+            "libseat", "sports", "bmsports", "sjyr", "repair", "chaoxing",
+            "zzdy", "pay", "pingjia", "sjjx", "art",
+        ):
+            adapter = getattr(self, attr, None)
+            if adapter is not None and hasattr(adapter, "reset_session"):
+                adapter.reset_session()
+
+    def clear_session(self, *, keep_trusted_device: bool = False) -> dict[str, Any]:
+        """清理本机 Cookie 会话与全部适配器内存令牌。"""
+        self.reset_sessions()
+        return self.auth.clear_session(keep_trusted_device=keep_trusted_device)
+
     def interactive_login(self, *, service: str = JWXT_SERVICE) -> dict[str, Any]:
+        self.reset_sessions()
         return self.auth.interactive_login(service=service)
 
     @staticmethod
@@ -1495,6 +1521,7 @@ class CampusService:
         return out
 
     def _tool_login_begin(self, args: dict[str, Any]) -> dict[str, Any]:
+        self.reset_sessions()
         return self.auth.login_begin(
             student_no=args.get("studentNo"),
             password=args.get("password"),
@@ -1503,12 +1530,15 @@ class CampusService:
         )
 
     def _tool_login_verify(self, args: dict[str, Any]) -> dict[str, Any]:
+        self.reset_sessions()
         return self.auth.login_verify(
             code=str(args["code"]),
             trust_device=True if args.get("trustDevice") is None else bool(args.get("trustDevice")),
         )
 
     def _tool_refresh_login(self, args: dict[str, Any]) -> dict[str, Any]:
+        if args.get("force"):
+            self.reset_sessions()
         return self.auth.refresh_login(
             force=bool(args.get("force")),
             service=self._resolve_service_url(args.get("service")),

@@ -4,7 +4,7 @@
 
 **让任意 AI 助手直接接入南京林业大学校园服务：查课表成绩、可信证明下载、本科教学评价、一卡通账单与公寓电费、智慧学工请假销假、青林第二课堂、白马班车、图书借阅、图书馆空座/研修间与学习时长统计、三校区羽毛球、艺术演出选座预约、校内邮箱、统一待办日程与教师主页等。**
 
-[![Version v1.2](https://img.shields.io/badge/Version-v1.2-10B981)](pyproject.toml)
+[![Version v1.3](https://img.shields.io/badge/Version-v1.3-10B981)](pyproject.toml)
 [![Python 3.8+](https://img.shields.io/badge/Python-3.8%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-2E8B57)](#快速安装与接入)
 [![MCP Protocol](https://img.shields.io/badge/MCP-STDIO%20%7C%20Streamable%20HTTP-6366F1)](https://modelcontextprotocol.io/)
@@ -38,6 +38,7 @@
 
 ## 📅 更新日志
 
+- **2026-12-30 · v1.3 发布：修复 SDK 切号会话残留与参数校验，导出底层认证/WebVPN 积木并补全高频便捷方法**
 - **2026-12-30 · v1.2 发布：上线 PyPI、新增课表与考试 `.ics` 导出、优化评教区间校验与批量提交、兼容 Python 3.8+**
 - **2026-12-25 · v1.0 正式版发布：成绩分析、教务可信证明签发与PDF下载、稳定 Python SDK 与三平台自动化CI**
 - **2026-12-25 · 新增白马校区羽毛球预约与校内邮箱查询，优化接口稳定性与查询速度**
@@ -176,9 +177,11 @@ cal = client.calendar()
 schedule = client.schedule(weeks=[cal["currentWeek"]], fmt="json")
 elec = client.electricity(campus="新庄校区", building="9栋", room="9301")
 
-# 任意 64 个工具均可通过 client.call(...) 调用
+# 任意 64 个工具均可通过 client.call(...) 调用，支持 tool_names() / tool_schema() 自省与 clear_session() 切号清理
 works = client.call("njfu_chaoxing_query", scope="works", onlyPending=True)
 ```
+
+> 如需对接未封装的新校内系统，可直接 `from njfu_mcp import CampusAdapter, UiaAuthManager, resolve_webvpn_base, fetch_url`，复用同一套统一身份认证、可信设备与校外 WebVPN 能力自行扩展。
 
 ---
 

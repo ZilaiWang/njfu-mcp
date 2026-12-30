@@ -157,6 +157,9 @@ class ArtAdapter(CampusAdapter):
         self._token_cookie = ""
         self._token_exp = 0.0
 
+    def reset_session(self) -> None:
+        self._clear_token()
+
     def _ensure_login(self, jar: http.cookiejar.CookieJar) -> str:
         if self._token_cookie and (self._token_exp - 120.0) > time.time():
             return self._token_cookie

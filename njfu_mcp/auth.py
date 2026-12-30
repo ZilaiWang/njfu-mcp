@@ -359,7 +359,9 @@ class UiaAuthManager:
         self._mark_attempt_ts("lastPasswordAttemptTs")
 
         fresh_jar = http.cookiejar.MozillaCookieJar()
-        _copy_trusted_cookies(jar, fresh_jar)
+        prev_hash = str(load_auth_state(self.paths).get("credentialHash") or "")
+        if not prev_hash or prev_hash == cred_hash:
+            _copy_trusted_cookies(jar, fresh_jar)
         if not any(c.name == "CAS_FP" for c in fresh_jar):
             fresh_jar.set_cookie(_build_stable_cas_fp(self.paths))
 
@@ -441,6 +443,8 @@ class UiaAuthManager:
         location: str,
     ) -> dict[str, object]:
         tgc = self.find_tgc(fresh_jar)
+        # 清空旧账号或旧会话遗留的子系统 Cookie，防止切号/重登后串用旧登录态
+        jar.clear()
         for c in fresh_jar:
             jar.set_cookie(c)
         self.save_jar(jar)
@@ -456,6 +460,29 @@ class UiaAuthManager:
             "tgcCookie": tgc.name if tgc else None,
             "expiresInDays": days,
             "trustedDevice": any(c.name == "CAS_DEVICE" for c in jar),
+            "fetchedAt": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        }
+
+    def clear_session(self, *, keep_trusted_device: bool = False) -> dict[str, Any]:
+        """清理本机持久化的 Cookie 会话与挂起 2FA 状态（不删除凭据文件）。"""
+        with auth_file_lock(self.paths):
+            self._clear_pending_2fa()
+            if keep_trusted_device and self.paths.cas_jar.is_file():
+                old_jar = self.load_jar()
+                kept = http.cookiejar.MozillaCookieJar(str(self.paths.cas_jar))
+                _copy_trusted_cookies(old_jar, kept)
+                self.save_jar(kept)
+            else:
+                try:
+                    if self.paths.cas_jar.exists():
+                        self.paths.cas_jar.unlink()
+                except OSError:
+                    pass
+        return {
+            "ok": True,
+            "source": "uia",
+            "cleared": True,
+            "keptTrustedDevice": bool(keep_trusted_device),
             "fetchedAt": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         }
 

@@ -158,16 +158,80 @@ class TestMcpAndHttp(unittest.TestCase):
             self.assertEqual(c.close(), 0)
 
     def test_python_sdk_surface(self) -> None:
+        import http.cookiejar
+        import njfu_mcp
+        from njfu_mcp.service import TOOL_BY_NAME, validate_tool_args
+
         self.assertTrue(__version__)
+        for sym in njfu_mcp.__all__:
+            self.assertTrue(hasattr(njfu_mcp, sym), f"Missing export: {sym}")
+
         client = NjfuClient(config_dir=self.cfg_dir)
         self.assertEqual(len(client.list_tools()), 64)
+        self.assertEqual(len(client.tool_names()), 64)
+        self.assertEqual(client.tool_schema("njfu_status")["name"], "njfu_status")
+        self.assertIs(client.auth, client.service.auth)
+        self.assertEqual(client.paths.root.resolve(), self.cfg_dir.resolve())
         st = client.status()
         self.assertEqual(Path(st["configDir"]).resolve(), self.cfg_dir.resolve())
         self.assertEqual(st["server"]["version"], __version__)
+
+        # 验证 number 类型校验（防 bool / 非数字 / NaN / 越界绕过）
+        for bad_score in (True, "abc", float("nan"), 15, 105):
+            with self.assertRaises(InvalidArgumentError):
+                validate_tool_args(
+                    TOOL_BY_NAME["njfu_pingjia_submit"],
+                    {"action": "evaluate_course", "courseName": "高等数学", "targetScore": bad_score},
+                )
+        ok_args = validate_tool_args(
+            TOOL_BY_NAME["njfu_pingjia_submit"],
+            {"action": "evaluate_course", "courseName": "高等数学", "targetScore": 92.5},
+        )
+        self.assertEqual(ok_args["targetScore"], 92.5)
+
+        # 验证 Path / tuple 规范化与切号清会话（防止跨账号内存令牌与旧 Cookie 残留）
+        client.service.icard._token = "stale-tok"
+        client.service.pingjia._token = "stale-pj"
+        client.service.library._jwt = "stale-jwt"
+        client.service.library._user_id = 12345
+        client.service.libseat._token = "stale-seat"
+        client.service.libseat._acc_no = 99
+        client.service.sports._token = "stale-sp"
+        client.service.sports._user_name = "前账号"
+        client.service.zzdy._job_no = "20200001"
+        jar = http.cookiejar.MozillaCookieJar(str(client.paths.cas_jar))
+        ck = http.cookiejar.Cookie(0, "JSESSIONID", "OLD_USER", None, False, "jwxt.njfu.edu.cn", False, False, "/", True, False, None, False, None, None, {})
+        jar.set_cookie(ck)
+        client.auth.save_jar(jar)
+        res_clear = client.clear_session()
+        self.assertTrue(res_clear["cleared"])
+        self.assertEqual(client.service.icard._token, "")
+        self.assertEqual(client.service.pingjia._token, "")
+        self.assertEqual(client.service.library._jwt, "")
+        self.assertIsNone(client.service.library._user_id)
+        self.assertEqual(client.service.libseat._token, "")
+        self.assertIsNone(client.service.libseat._acc_no)
+        self.assertEqual(client.service.sports._user_name, "")
+        self.assertEqual(client.service.zzdy._job_no, "")
+        self.assertFalse(client.paths.cas_jar.exists())
+
+        # _finalize_login 必须清空旧账号遗留的子系统 Cookie
+        old_jar = http.cookiejar.MozillaCookieJar(str(client.paths.cas_jar))
+        old_jar.set_cookie(ck)
+        fresh_jar = http.cookiejar.MozillaCookieJar()
+        tgc = http.cookiejar.Cookie(0, "CASTGC", "TGT-NEW-USER", None, False, "uia.njfu.edu.cn", False, False, "/", True, True, None, False, None, None, {})
+        fresh_jar.set_cookie(tgc)
+        client.auth._finalize_login(fresh_jar, old_jar, "new_hash", "")
+        reloaded = client.auth.load_jar()
+        self.assertFalse(any(c.domain == "jwxt.njfu.edu.cn" for c in reloaded))
+        self.assertTrue(any(c.name == "CASTGC" and c.value == "TGT-NEW-USER" for c in reloaded))
+
         with self.assertRaises(InvalidArgumentError):
             client.call("njfu_jw_certificate_action", action="generate")
         with self.assertRaises(InvalidArgumentError):
             client.gpa(display_mode="bad")
+        with self.assertRaises(InvalidArgumentError):
+            client.tool_schema("njfu_nonexistent")
 
     def test_streamable_http_auth_and_mcp_endpoint(self) -> None:
         # 公网无 token 必须拒绝启动

@@ -98,6 +98,10 @@ class CampusAdapter:
             self.service_url = service_url
         self._opener_factory = opener_factory or build_opener
 
+    def reset_session(self) -> None:
+        """清理适配器内缓存的令牌/用户态（切号、重登或主动清会话时调用）。"""
+        return None
+
     def envelope(self, **fields: Any) -> dict[str, Any]:
         """所有适配器对外返回的标准成功信封。"""
         out: dict[str, Any] = {

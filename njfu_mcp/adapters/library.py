@@ -381,6 +381,10 @@ class LibraryAdapter(CampusAdapter):
         self._jwt = ""
         self._jwt_exp = 0.0
 
+    def reset_session(self) -> None:
+        self._clear_jwt()
+        self._user_id = None
+
     def _ensure_jwt(self, jar: http.cookiejar.CookieJar) -> None:
         if self._jwt and (self._jwt_exp - 120.0) > time.time():
             return

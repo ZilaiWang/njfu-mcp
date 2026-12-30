@@ -240,6 +240,10 @@ class SportsAdapter(CampusAdapter):
         self._token = ""
         self._token_at = 0.0
 
+    def reset_session(self) -> None:
+        self._clear_token()
+        self._user_name = ""
+
     def _clear_domain_cookies(self, jar: http.cookiejar.CookieJar) -> None:
         for c in list(jar):
             if self.domain in (c.domain or "").lower():

@@ -145,6 +145,9 @@ class PayAdapter(CampusAdapter):
         self._token_exp = 0.0
         self._session_key = b""
 
+    def reset_session(self) -> None:
+        self._clear_session()
+
     def _post_v2(
         self,
         op: urllib.request.OpenerDirector,

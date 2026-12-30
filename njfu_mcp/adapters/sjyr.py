@@ -117,6 +117,9 @@ class SjyrAdapter(CampusAdapter):
         self._token = ""
         self._token_at = 0.0
 
+    def reset_session(self) -> None:
+        self._clear_token()
+
     def _ensure_token(self, jar: http.cookiejar.CookieJar) -> None:
         if self._token and (time.time() - self._token_at) < 1800.0:
             return

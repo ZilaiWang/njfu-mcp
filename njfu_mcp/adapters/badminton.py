@@ -112,6 +112,9 @@ class BadmintonAdapter(CampusAdapter):
         super().__init__(auth, origin=origin, service_url=EHALL_SERVICE, opener_factory=opener_factory)
         self._token: str = ""
 
+    def reset_session(self) -> None:
+        self._token = ""
+
     def _has_satoken(self, jar: http.cookiejar.CookieJar) -> bool:
         return bool(self._token) or any(
             c.domain.lstrip(".") == HAYMQ_DOMAIN and c.name == "satoken" and c.value for c in jar

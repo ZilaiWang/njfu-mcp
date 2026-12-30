@@ -819,6 +819,11 @@ class LibseatAdapter(CampusAdapter):
         self._token: str = ""
         self._acc_no: Optional[int] = None
 
+    def reset_session(self) -> None:
+        self._vpn_base = ""
+        self._token = ""
+        self._acc_no = None
+
     def _ops_cache_path(self):
         return self.auth.paths.root / "libseat-ops-cache.json"
 

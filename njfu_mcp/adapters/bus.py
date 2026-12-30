@@ -163,6 +163,9 @@ class BusAdapter(CampusAdapter):
         self._token = ""
         self._token_exp = 0.0
 
+    def reset_session(self) -> None:
+        self._clear_token()
+
     def _ensure_token(self, jar: http.cookiejar.CookieJar) -> None:
         if self._token and (self._token_exp - 120.0) > time.time():
             return
