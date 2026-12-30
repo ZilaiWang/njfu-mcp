@@ -38,6 +38,7 @@
 
 ## 📅 更新日志
 
+- **2026-12-30 · v1.2 发布：上线 PyPI、新增课表与考试 `.ics` 导出、优化评教区间校验与批量提交、兼容 Python 3.8+**
 - **2026-12-25 · v1.0 正式版发布：成绩分析、教务可信证明签发与PDF下载、稳定 Python SDK 与三平台自动化CI**
 - **2026-12-25 · 新增白马校区羽毛球预约与校内邮箱查询，优化接口稳定性与查询速度**
 - **2026-12-24 · 教学云平台、评教提交、财务收费、实践教学、电子凭证与艺术演出预约上线**
@@ -161,7 +162,11 @@ npx skills add ZilaiWang/njfu-mcp
 
 ## 🐍 Python SDK 直接调用
 
-除了作为 MCP 服务接入 AI，`njfu-mcp` v1.0 同时提供零依赖的稳定 Python SDK（`NjfuClient`），方便课表软件、桌面应用或个人脚本直接复用同一套认证与数据解析能力：
+除了作为 MCP 服务接入 AI，`njfu-mcp` 也已发布至 [PyPI](https://pypi.org/project/njfu-mcp/)，可直接通过 `pip` 安装并在课表软件、桌面应用或个人脚本中作为零依赖 Python SDK（`NjfuClient`）调用，复用同一套认证与数据解析能力（支持 Python 3.8+）：
+
+```bash
+pip install njfu-mcp
+```
 
 ```python
 from njfu_mcp import NjfuClient
