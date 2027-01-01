@@ -7,6 +7,7 @@ import datetime
 import gzip
 import http.cookiejar
 import json
+import os
 import re
 import time
 from typing import Any, Callable, Optional, TypeVar
@@ -16,6 +17,7 @@ import urllib.request
 from ..auth import UiaAuthManager
 from ..errors import AuthExpiredError, InvalidArgumentError
 from ..http_client import HTTP_TIMEOUT, HttpResponse, build_opener, fetch_url
+from ..webvpn import resolve_webvpn_base, rewrite_url_to_webvpn
 
 T = TypeVar("T")
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -98,6 +100,33 @@ class CampusAdapter:
             self.service_url = service_url
         self._opener_factory = opener_factory or build_opener
 
+    def _vpn_origin(self, jar) -> str:
+        # 校外直连 *.njfu.edu.cn 每请求约 11s，经 WebVPN 代理约 1s；校内直连很快。
+        # NJFU_WEBVPN=auto（默认，先探测直连延迟，快则直连）/always/never
+        if not getattr(self, "_vpn_base", None):
+            mode = os.environ.get("NJFU_WEBVPN", "auto").lower()
+            if mode == "never":
+                self._vpn_base = ""
+            elif mode == "auto" and self._direct_fast(jar):
+                self._vpn_base = ""
+            else:
+                try:
+                    self._vpn_base = resolve_webvpn_base(self.auth, jar, self.origin).rstrip("/")
+                except Exception:
+                    self._vpn_base = ""
+        return self._vpn_base or self.origin
+
+    def _direct_fast(self, jar) -> bool:
+        """探测直连延迟：3 秒内有响应视为校内/直连快，不走 WebVPN。"""
+        try:
+            op = self._opener_factory(jar, follow_redirects=False)
+            t0 = time.time()
+            fetch_url(op, self.origin + "/", timeout=3, system=self.system_id,
+                      allow_redirect_codes=True, check_maintenance=False)
+            return time.time() - t0 < 3.0
+        except Exception:
+            return False
+
     def reset_session(self) -> None:
         """清理适配器内缓存的令牌/用户态（切号、重登或主动清会话时调用）。"""
         return None
@@ -133,6 +162,14 @@ class CampusAdapter:
         check_maintenance: bool = True,
     ) -> HttpResponse:
         url = path_or_url if path_or_url.startswith(("http://", "https://")) else (self.origin + path_or_url)
+        # 已验证可经 WebVPN 加速的系统（jwxt/ehall/sports 经 WebVPN 会失败，保持直连）
+        _host = urllib.parse.urlsplit(self.origin).hostname or ""
+        if _host.endswith(".njfu.edu.cn") and "webvpn" not in self.origin and self.system_id in ("bus", "sjyr", "pingjia"):
+            vpn = self._vpn_origin(jar)
+            if "webvpn" in vpn:
+                url = rewrite_url_to_webvpn(url, _host, vpn)
+                if referer and referer.startswith(("http://", "https://")):
+                    referer = rewrite_url_to_webvpn(referer, _host, vpn)
         body = urllib.parse.urlencode(form_data).encode("utf-8") if form_data is not None else None
         req_headers = {
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
