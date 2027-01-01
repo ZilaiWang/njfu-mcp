@@ -331,6 +331,9 @@ class IcardAdapter(CampusAdapter):
                 if tok:
                     self._token = tok
                     self._token_exp = _decode_jwt_exp(tok)
+                    # 令牌走直连 SSO（WebVPN 下回调地址不匹配），业务接口改走 WebVPN 加速
+                    if "webvpn" not in self.origin:
+                        self.origin = self._vpn_origin(jar)
                     return
             if r.status in (301, 302, 303, 307, 308) and loc:
                 u = urllib.parse.urljoin(u, loc)
