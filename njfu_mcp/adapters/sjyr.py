@@ -167,7 +167,7 @@ class SjyrAdapter(CampusAdapter):
     ) -> dict[str, Any]:
         self._ensure_token(jar)
         op = self._opener_factory(jar, follow_redirects=True)
-        url = f"{self.origin}/wps{path}"
+        url = f"{self._vpn_origin(jar)}/wps{path}"
         if params:
             clean_p = {k: v for k, v in params.items() if v not in (None, "")}
             if clean_p:

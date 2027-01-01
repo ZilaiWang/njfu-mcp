@@ -671,7 +671,7 @@ class PingjiaAdapter(CampusAdapter):
     ) -> Any:
         tok = self._ensure_token(jar)
         op = self._opener_factory(jar, follow_redirects=True)
-        url = f"{PINGJIA_ORIGIN}{path}"
+        url = f"{self._vpn_origin(jar)}{path}"
         if params:
             clean = {k: v for k, v in params.items() if v is not None}
             url += "?" + urllib.parse.urlencode(clean)

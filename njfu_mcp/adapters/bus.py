@@ -238,7 +238,7 @@ class BusAdapter(CampusAdapter):
     ) -> dict[str, Any]:
         self._ensure_token(jar)
         op = self._opener_factory(jar, follow_redirects=True)
-        full = f"{self.origin}/api{path}"
+        full = f"{self._vpn_origin(jar)}/api{path}"
         hdrs = {
             "Authorization": f"Bearer {self._token}",
             "Accept": "application/json",
